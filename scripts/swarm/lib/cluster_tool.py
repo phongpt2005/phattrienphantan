@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Công cụ dùng chung cho cụm 3 máy, chạy TRONG mạng dms-net (image patroni có sẵn python3 và psycopg).
+
+  status                     in máy chính, bản sao, độ trễ của mọi cụm CSDL (trung tâm và từng phòng)
+  rebalance [--dry-run]      đưa máy chính của từng cụm CSDL về máy ưu tiên (switchover có kiểm soát, không mất dữ liệu)
+  leader <scope>             in tên node đang là máy chính của một cụm (vd central, hr)
+  writer --scope S --seconds N
+                             ghi liên tục qua HAProxy của cụm, mỗi lần ghi in 'ack <id> <t>' hoặc 'err <id> <t>';
+                             cuối cùng đối chiếu: RTO (giây gián đoạn ghi) và RPO (số dòng đã xác nhận bị mất)
+
+Biến môi trường: DMS_SCOPES="central hr acc sales", PREFERRED="central=central-pg-1 hr=hr-pg-2 ...",
+mật khẩu CSDL trong PG_<SCOPE>_USER / PG_<SCOPE>_PASSWORD / PG_<SCOPE>_DB (do script gọi truyền vào, không in ra).
+"""
+import json
+import os
+import sys
+import time
+import urllib.request
+
+SCOPES = os.environ.get("DMS_SCOPES", "central hr acc sales").split()
+# Máy ưu tiên đặt máy chính: trung tâm ở máy 1; HR, ACC ở máy 2; SALES ở máy 3 (chia tải ghi đều 3 máy).
+DEFAULT_PREF = "central=central-pg-1 hr=hr-pg-2 acc=acc-pg-2 sales=sales-pg-3"
+
+
+def http(url, method="GET", body=None, timeout=3):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+    except Exception as e:  # mạng, DNS, timeout
+        return 0, str(e)
+
+
+def cluster(scope):
+    """Trạng thái cụm Patroni theo lời của node đầu tiên trả lời; None nếu không node nào trả lời."""
+    for n in (1, 2, 3):
+        code, body = http(f"http://{scope}-pg-{n}:8008/cluster")
+        if code == 200:
+            try:
+                return json.loads(body)
+            except ValueError:
+                pass
+    return None
+
+
+def leader(scope):
+    c = cluster(scope)
+    if not c:
+        return None
+    for m in c.get("members", []):
+        if m.get("role") == "leader":
+            return m["name"]
+    return None
+
+
+def cmd_status():
+    for s in SCOPES:
+        c = cluster(s)
+        if not c:
+            print(f"{s:8} KHÔNG node nào trả lời")
+            continue
+        parts = []
+        for m in sorted(c.get("members", []), key=lambda m: m["name"]):
+            role = {"leader": "CHÍNH", "sync_standby": "sao-đồng-bộ", "quorum_standby": "sao-quorum",
+                    "replica": "sao"}.get(m.get("role"), m.get("role"))
+            lag = m.get("lag")
+            lag_s = "" if lag in (None, 0, "") else f" trễ={lag}"
+            parts.append(f"{m['name']}:{role}/{m.get('state')}{lag_s}")
+        print(f"{s:8} " + "  ".join(parts))
+
+
+def cmd_rebalance(dry):
+    pref = dict(x.split("=", 1) for x in (os.environ.get("PREFERRED") or DEFAULT_PREF).split())
+    rc = 0
+    for s in SCOPES:
+        want = pref.get(s)
+        c = cluster(s)
+        if not want or not c:
+            print(f"{s:8} bỏ qua (không có máy ưu tiên hoặc cụm không trả lời)")
+            continue
+        cur = next((m["name"] for m in c["members"] if m.get("role") == "leader"), None)
+        cand = next((m for m in c["members"] if m["name"] == want), None)
+        if cur == want:
+            print(f"{s:8} đã đúng: máy chính {cur}")
+            continue
+        if not cand or cand.get("state") not in ("streaming", "running"):
+            print(f"{s:8} giữ {cur}: {want} chưa sẵn sàng ({cand.get('state') if cand else 'vắng mặt'})")
+            continue
+        if dry:
+            print(f"{s:8} sẽ chuyển {cur} -> {want}")
+            continue
+        t0 = time.time()
+        code, body = http(f"http://{cur}:8008/switchover", "POST", {"leader": cur, "candidate": want}, timeout=60)
+        ok = code == 200 and leader(s) == want
+        for _ in range(30):
+            if ok:
+                break
+            time.sleep(1)
+            ok = leader(s) == want
+        print(f"{s:8} {'OK' if ok else 'LỖI'} chuyển {cur} -> {want} trong {time.time() - t0:.1f}s ({code} {body.strip()[:120]})")
+        rc |= 0 if ok else 1
+    return rc
+
+
+def connect(scope):
+    key = scope.upper()
+    dsn = dict(host=f"{scope}-db", port=5432, user=os.environ[f"PG_{key}_USER"],
+               password=os.environ[f"PG_{key}_PASSWORD"], dbname=os.environ[f"PG_{key}_DB"], connect_timeout=2)
+    try:
+        import psycopg  # Patroni 4 dùng psycopg 3 nếu có
+        return psycopg.connect(**dsn, autocommit=True)
+    except ImportError:
+        import psycopg2
+        c = psycopg2.connect(**dsn)
+        c.autocommit = True
+        return c
+
+
+def cmd_writer(scope, seconds):
+    """Ghi qua HAProxy <scope>-db:5432 (luôn tới máy chính hiện tại). Mỗi lần ghi là một giao dịch đã commit:
+    với synchronous_mode quorum, commit chỉ trả về khi ít nhất một bản sao đã nhận WAL."""
+    table = "demo_failover_probe"
+    conn = None
+    i, end = 0, time.time() + seconds
+    acks, errs = [], []
+    while time.time() < end:
+        i += 1
+        t = time.time()
+        try:
+            if conn is None:
+                conn = connect(scope)
+                conn.cursor().execute(f"create table if not exists {table}(v bigint primary key, at timestamptz default now())")
+            conn.cursor().execute(f"insert into {table}(v) values (%s)", (i,))
+            acks.append((i, t))
+            print(f"ack {i} {t:.1f}", flush=True)
+        except Exception as e:
+            errs.append((i, t))
+            print(f"err {i} {t:.1f} {str(e).splitlines()[0][:100] if str(e) else type(e).__name__}", flush=True)
+            try:
+                conn and conn.close()
+            except Exception:
+                pass
+            conn = None
+            time.sleep(0.5)
+        time.sleep(0.3)
+    # RTO: khoảng dài nhất giữa lần lỗi đầu tiên của một đợt gián đoạn và lần ghi được ngay sau đó
+    rto, first_err = 0.0, None
+    for kind, (_, t) in sorted([("e", x) for x in errs] + [("a", x) for x in acks], key=lambda k: k[1][1]):
+        if kind == "e" and first_err is None:
+            first_err = t
+        elif kind == "a" and first_err is not None:
+            rto = max(rto, t - first_err)
+            first_err = None
+    # RPO: mọi dòng đã nhận 'ack' phải còn trên máy chính hiện tại
+    lost = None
+    for _ in range(30):
+        try:
+            c = connect(scope)
+            cur = c.cursor()
+            cur.execute(f"select v from {table}")
+            have = {r[0] for r in cur.fetchall()}
+            lost = sum(1 for v, _ in acks if v not in have)
+            cur.execute(f"drop table {table}")
+            c.close()
+            break
+        except Exception:
+            time.sleep(2)
+    print(f"KẾT QUẢ scope={scope} ghi_được={len(acks)} lỗi={len(errs)} RTO={rto:.1f}s "
+          f"mất_dòng_đã_xác_nhận={'không đo được' if lost is None else lost}", flush=True)
+    return 0 if (lost == 0) else 1
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 2
+    cmd = argv[0]
+    if cmd == "status":
+        cmd_status()
+        return 0
+    if cmd == "rebalance":
+        return cmd_rebalance("--dry-run" in argv)
+    if cmd == "leader":
+        print(leader(argv[1]) or "")
+        return 0
+    if cmd == "writer":
+        a = dict(zip(argv[1::2], argv[2::2]))
+        return cmd_writer(a["--scope"], float(a.get("--seconds", 60)))
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -53,57 +53,49 @@ cd dms
 
 ---
 
-## 2. Chuẩn bị từng máy (cả 3 người)
+## 2. Tạo khóa tham gia mạng riêng (Máy 1, làm một lần)
 
-Trong thư mục `dms` của máy ảo:
+Ba máy nối với nhau qua **Tailscale**. Để hai bạn vào mạng mà không phải đăng nhập tài khoản của ai, tạo một **khóa tham gia**:
 
-```bash
-bash scripts/swarm/00-prepare-node.sh
-```
+1. Vào https://login.tailscale.com và đăng nhập (ví dụ bằng Google). Đây là tài khoản của nhóm.
+2. Mở https://login.tailscale.com/admin/settings/keys → **Generate auth key...**
+3. Bật **Reusable** (dùng cho cả 3 máy), **Expiration** chọn 90 ngày, bật **Pre-approved** nếu có → **Generate key**.
+4. Chép khóa (dạng `tskey-auth-...`). Khóa này là bí mật: không commit, không đăng công khai.
 
-Script làm các việc sau:
-- Kiểm tra RAM và ổ đĩa.
-- Cài Docker Engine và Tailscale.
-- Mở cổng cho Swarm.
-- In ra **tên máy, địa chỉ Tailscale, địa chỉ LAN**.
+## 3. Chuẩn bị máy 1 và dựng cụm (Máy 1)
 
-Khi script in ra một đường link Tailscale, mở link đó trên trình duyệt và **đăng nhập cùng một tài khoản Tailscale cho cả 3 máy**. Nhóm nên tạo chung một tài khoản.
-
-Chạy xong, **đăng xuất rồi đăng nhập lại** máy ảo để dùng `docker` không cần `sudo`. Sau đó gửi ba dòng thông tin script in ra cho người dựng cụm.
-
-Kiểm tra ba máy đã thấy nhau qua Tailscale:
+Trong thư mục `dms` của máy ảo, thay `tskey-auth-...` bằng khóa vừa tạo:
 
 ```bash
-tailscale status        # phải thấy cả dms-may-1, dms-may-2, dms-may-3
+TS_AUTHKEY=tskey-auth-... bash scripts/swarm/00-prepare-node.sh
 ```
 
----
-
-## 3. Dựng cụm (chỉ Máy 1)
+Script kiểm tra RAM và ổ đĩa, cài Docker và Tailscale, rồi mở cổng cho Swarm. **Đăng xuất rồi đăng nhập lại**, sau đó:
 
 ```bash
-bash scripts/swarm/10-init-cluster.sh
+TS_AUTHKEY=tskey-auth-... bash scripts/swarm/10-init-cluster.sh
 ```
 
-Script tạo cụm, tạo mạng `dms-net`, gắn nhãn máy `m1`, chạy kho image nội bộ, và cuối cùng **in ra một lệnh `11-join-cluster.sh ...`**. Gửi riêng lệnh này cho hai bạn (trong đó có token, không đăng công khai).
+Script này:
+- Tạo cụm, tạo mạng `dms-net`, gắn nhãn máy `m1`, chạy kho image nội bộ.
+- **Sinh tệp `~/HUONG-DAN-MAY-2-3.md`**: chính là `docs/16a` nhưng đã điền sẵn khóa Tailscale và lệnh tham gia cụm (token và địa chỉ máy 1).
 
----
+Gửi riêng tệp đó cho hai bạn (lấy về Windows bằng `scp <tài-khoản>@<địa-chỉ-máy-ảo>:HUONG-DAN-MAY-2-3.md .`). Không cần trao đổi gì thêm.
 
-## 4. Tham gia cụm (Máy 2 và Máy 3)
+## 4. Máy 2 và Máy 3 tham gia cụm
 
-Dán đúng lệnh Máy 1 gửi, dạng:
+Hai bạn làm theo tệp `HUONG-DAN-MAY-2-3.md` từ đầu tới cuối:
+- Cài máy ảo.
+- Chạy lệnh bước 3 (đã có khóa Tailscale).
+- Chạy lệnh bước 4 (đã có lệnh tham gia). Lệnh này tự chờ máy 1, tự tham gia và **tự gắn nhãn** `m2` / `m3` theo tên máy.
 
-```bash
-bash scripts/swarm/11-join-cluster.sh SWMTKN-1-xxxx 100.x.y.z
-```
-
-Sau đó Máy 1 gắn nhãn và kiểm tra:
+Máy 1 kiểm tra:
 
 ```bash
 bash scripts/swarm/12-label-nodes.sh
 ```
 
-Kết quả đúng là 3 dòng `m1`, `m2`, `m3`, tất cả `ready` và `reachable`.
+Kết quả đúng là 3 dòng `m1`, `m2`, `m3`, tất cả `ready` và `reachable`. Nếu nhãn thiếu, script này gắn lại.
 
 ---
 
@@ -122,9 +114,26 @@ bash scripts/swarm/20-build-push.sh     # build image, đẩy lên kho nội b�
 bash scripts/swarm/30-deploy.sh         # triển khai lõi và 3 phòng ban, chờ tất cả khỏe
 ```
 
-`30-deploy.sh` in ra địa chỉ để mở giao diện: `http://<địa-chỉ-Tailscale-của-máy-bất-kỳ>:8000`. Gateway chạy trên cả 3 máy, nên vào qua máy nào cũng được.
+`30-deploy.sh` in ra địa chỉ để mở giao diện: `http://<địa-chỉ-Tailscale-của-máy-bất-kỳ>:8000`. Gateway chạy trên cả 3 máy, và cổng 8000 của máy nào thì tới gateway của chính máy đó.
 
-Muốn mang dữ liệu đang có trên hệ thống một máy sang cụm, xem `scripts/swarm/40-import-data.sh` (đang hoàn thiện).
+**Kho tệp lần đầu cần đủ 3 máy.** MinIO chỉ định dạng 6 ổ khi thấy cả 3 máy. Nếu lúc triển khai còn thiếu máy, các phòng ban vẫn được triển khai nhưng bỏ qua bước tạo bucket: tải tệp lên và tải về báo lỗi. Khi đủ máy, chạy lại cho từng phòng (chạy lại không làm hỏng gì đã có):
+
+```bash
+bash scripts/swarm/31-deploy-department.sh HR    # lặp lại cho ACC, SALES
+```
+
+Các script vận hành khác (chạy trên Máy 1):
+
+| Script | Việc |
+|---|---|
+| `40-rebalance.sh [--dry-run]` | Đưa máy chính của từng CSDL về máy ưu tiên (trung tâm: máy 1; HR, ACC: máy 2; SALES: máy 3). Chạy sau khi một máy quay lại cụm |
+| `50-demo-su-co.sh <ca>` | Các ca sự cố có đo RTO, RPO (xem `docs/17-kich-ban-demo-su-co.md`). Cần đủ 3 máy và mạng nối thẳng |
+| `60-backup.sh` | Sao lưu mã hóa CSDL và kho tệp ra thư mục ngoài máy (đặt bằng `BACKUP_DIR`) |
+| `61-restore-test.sh` | Khôi phục thử bản sao lưu mới nhất vào CSDL tạm, so số dòng từng bảng |
+
+**Mạng phải nối thẳng.** Nếu `tailscale ping <máy khác>` báo "via DERP", gói tin đang đi vòng qua máy chuyển tiếp ở nước ngoài: mỗi lượt đi về mất hàng trăm ms và tốc độ chỉ vài chục KB/s. Cụm vẫn đứng nhưng CSDL đồng bộ, etcd và Kafka đều chậm theo, và nhiều yêu cầu hết thời gian chờ. Khi đó hãy dùng cụm để kiểm tra cài đặt, còn demo và đo đạc thì làm khi 3 máy chung một mạng LAN (mục 6).
+
+Chuyển dữ liệu từ hệ thống một máy sang cụm: chưa làm, vì cần một khoảng thời gian dừng để đọc dữ liệu cũ.
 
 ---
 
@@ -140,6 +149,17 @@ LAN_VIP=192.168.1.250 LAN_PEERS=<LAN máy 1>,<LAN máy 2>,<LAN máy 3> bash scri
 
 Từ giờ mọi người vào `http://192.168.1.250:8000`. Tắt máy đang giữ địa chỉ này thì máy khác nhận thay sau vài giây.
 
+4. Khi đã chung một mạng, nâng máy 2 và máy 3 thành manager, để mất máy 1 thì Swarm vẫn xếp lại được container:
+
+```bash
+docker node promote <tên máy 2> <tên máy 3>
+docker node ls        # ba máy: Leader / Reachable
+```
+
+Không làm bước này khi các máy còn đi vòng qua máy chuyển tiếp: các manager cần trao đổi liên tục, và mạng chậm làm cụm mất đa số manager.
+
+5. Chuẩn bị theo danh sách ở `docs/17-kich-ban-demo-su-co.md` mục 1 (bucket kho tệp, cân bằng máy chính, sao lưu, mở màn hình theo dõi).
+
 ---
 
 ## 7. Theo dõi khi demo
@@ -150,7 +170,7 @@ Từ giờ mọi người vào `http://192.168.1.250:8000`. Tắt máy đang gi�
 | Dải thời gian vai trò của từng node | Grafana, bảng **Chuyển đổi và phục hồi** |
 | Trạng thái từng service, máy nào đang chạy gì | `docker service ls`, `docker service ps <tên>` trên máy bất kỳ |
 
-Kịch bản kiểm thử chịu lỗi (rút điện máy, chết CSDL, nhiều người tải tệp cùng lúc...): `docs/17-kich-ban-kiem-thu-chiu-loi.md`.
+Kịch bản demo sự cố (tắt máy, chết CSDL, Redis, Kafka...): `docs/17-kich-ban-demo-su-co.md`.
 
 ---
 
@@ -158,9 +178,13 @@ Kịch bản kiểm thử chịu lỗi (rút điện máy, chết CSDL, nhiều 
 
 | Hiện tượng | Cách xử lý |
 |---|---|
-| `tailscale status` không thấy máy khác | Ba máy phải đăng nhập **cùng một tài khoản** Tailscale; chạy lại `sudo tailscale up` |
-| `11-join-cluster.sh` báo không thấy máy 1 | Máy 1 phải đang bật và đã chạy bước 3; thử `ping <địa chỉ Tailscale máy 1>` |
+| `tailscale status` không thấy máy khác | Ba máy phải dùng khóa tham gia của **cùng một tài khoản** Tailscale; khóa hết hạn thì tạo khóa mới (bước 2) và chạy lại `10-init-cluster.sh` để sinh lại tệp hướng dẫn |
+| `11-join-cluster.sh` chờ mãi không thấy máy 1 | Máy 1 phải đang bật và đã chạy bước 3; thử `ping <địa chỉ Tailscale máy 1>` |
 | `permission denied` khi chạy `docker` | Chưa đăng xuất rồi đăng nhập lại sau bước 2 |
 | Máy ảo không có địa chỉ LAN | VirtualBox → Settings → Network: chọn Bridged Adapter đúng card mạng đang dùng |
 | Service kẹt `Pending` | Thiếu nhãn máy: chạy lại `12-label-nodes.sh`; hoặc máy đó đang tắt |
 | Giao diện tải được nhưng gọi API lỗi lớn | Kiểm MTU: mạng phải tạo bằng `10-init-cluster.sh` (MTU 1230) |
+| Đăng nhập lúc được lúc lỗi 500, log node ghi "Can't reach database server" | Mạng giữa các máy đang đi vòng qua máy chuyển tiếp (`tailscale ping` báo "via DERP"). Đưa các máy về cùng mạng LAN |
+| Service kẹt `Pending` dù máy đã quay lại cụm | Swarm đôi khi không xếp lại: `docker service update --force <tên service>` |
+| Máy rời cụm sau một lúc không dùng | Máy ngủ hoặc Ubuntu tự tắt: chỉnh "ngủ khi cắm sạc" thành Never, gập nắp chọn Do nothing, và `.wslconfig` có `vmIdleTimeout=-1` |
+| Kho tệp báo 503 mãi | Lần đầu MinIO chờ đủ 3 máy. Bật máy còn thiếu |

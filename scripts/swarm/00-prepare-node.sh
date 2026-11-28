@@ -38,8 +38,13 @@ else
   curl -fsSL https://tailscale.com/install.sh | $SUDO sh
 fi
 if ! tailscale ip -4 >/dev/null 2>&1; then
-  echo "   Mở đường link hiện ra dưới đây và đăng nhập CÙNG MỘT tài khoản Tailscale cho cả 3 máy (nhóm dùng chung 1 tài khoản)."
-  $SUDO tailscale up --hostname "dms-$(hostname)"
+  if [ -n "${TS_AUTHKEY:-}" ]; then
+    # Khóa tham gia của nhóm: vào mạng riêng ngay, không cần đăng nhập trình duyệt
+    $SUDO tailscale up --authkey "$TS_AUTHKEY" --hostname "$(hostname)"
+  else
+    echo "   Mở đường link hiện ra dưới đây và đăng nhập tài khoản Tailscale của nhóm."
+    $SUDO tailscale up --hostname "$(hostname)"
+  fi
 fi
 TSIP=$(tailscale ip -4 | head -1)
 ok "địa chỉ Tailscale của máy này: $TSIP"

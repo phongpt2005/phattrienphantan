@@ -1,0 +1,146 @@
+# ============================================================
+# CỤM 3 MÁY (Docker Swarm): STACK CỦA MỘT PHÒNG BAN (mẫu)
+#   Không triển khai tay: scripts/swarm/31-deploy-department.sh <MÃ> "<Tên phòng>" thay __CODE__/__code__ rồi deploy
+#   thành stack riêng dms-<mã>. Thêm phòng ban mới = triển khai thêm một stack, không sửa stack lõi hay phòng khác (R3).
+# Gồm: cụm CSDL Patroni 3 node (mỗi máy một node, slot Debezium cố định), HAProxy mỗi máy một bản, 3 bản node phòng ban
+# (mỗi máy một bản, cùng bí danh dept-__code__). Mất trọn một máy: CSDL chuyển máy chính, 2 bản node còn lại phục vụ.
+# Kho tệp: bucket __BUCKET__ trên MinIO phân tán chung, tài khoản riêng của phòng chỉ thấy bucket của mình.
+# ============================================================
+version: "3.8"
+
+x-placement:
+  m1: &on-m1
+    constraints: [node.labels.machine == m1]
+  m2: &on-m2
+    constraints: [node.labels.machine == m2]
+  m3: &on-m3
+    constraints: [node.labels.machine == m3]
+
+x-restart: &restart
+  condition: any
+  delay: 3s
+
+x-pg-env: &pg-env
+  PATRONI_ETCD3_HOSTS: "'etcd-1:2379','etcd-2:2379','etcd-3:2379'"
+  PATRONI_POSTGRESQL_LISTEN: 0.0.0.0:5432
+  PATRONI_RESTAPI_LISTEN: 0.0.0.0:8008
+  PATRONI_RESTAPI_USERNAME: patroni
+  PATRONI_RESTAPI_PASSWORD: ${INTERNAL_SERVICE_TOKEN}
+  PATRONI_SUPERUSER_USERNAME: ${DEPT_DB_USER}
+  PATRONI_SUPERUSER_PASSWORD: ${DEPT_DB_PASSWORD}
+  PATRONI_REPLICATION_USERNAME: ${DEPT_REPL_USER}
+  PATRONI_REPLICATION_PASSWORD: ${DEPT_REPL_PASSWORD}
+  PATRONI_SCOPE: dms-__code__
+  APP_DB: ${DEPT_DB_NAME}
+  DMS_REPL_USER: ${DEPT_REPL_USER}   # Patroni xóa biến PATRONI_* sau khi đọc: post-bootstrap cần tên riêng
+  SLOT_NAME: dbz___code___outbox
+  POSTGRES_USER: ${DEPT_DB_USER}
+  POSTGRES_DB: ${DEPT_DB_NAME}
+
+x-dept-env: &dept-env
+  NODE_ENV: production
+  PORT: 3000
+  UV_THREADPOOL_SIZE: 16
+  DEPT_CODE: __CODE__
+  DEPT_NAME: "${DEPT_NAME}"
+  DATABASE_URL: postgresql://${DEPT_DB_USER}:${DEPT_DB_PASSWORD}@__code__-db:5432/${DEPT_DB_NAME}?schema=public
+  DATABASE_REPLICA_URL: postgresql://${DEPT_DB_USER}:${DEPT_DB_PASSWORD}@__code__-db:5433/${DEPT_DB_NAME}?schema=public
+  MINIO_ENDPOINT: objstore
+  MINIO_PORT: 9000
+  MINIO_USE_SSL: "false"
+  MINIO_ACCESS_KEY: ${DEPT_MINIO_USER}
+  MINIO_SECRET_KEY: ${DEPT_MINIO_PASSWORD}
+  MINIO_BUCKET: __BUCKET__
+  JWT_SECRET: ${JWT_SECRET}
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+  REGISTRY_URL: http://search-engine-service:3003
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+  DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
+  DEMO_MANAGER_PASSWORD: ${DEMO_MANAGER_PASSWORD:-}
+  DEMO_STAFF_PASSWORD: ${DEMO_STAFF_PASSWORD:-}
+  REDIS_HOST: redis-1
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${REDIS_PASSWORD}
+  REDIS_SENTINELS: redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+
+services:
+  __code__-pg-1:
+    image: ${REGISTRY}/dms/patroni:16-4.0.6
+    environment:
+      <<: *pg-env
+      PATRONI_NAME: __code__-pg-1
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: __code__-pg-1:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: __code__-pg-1:8008
+    configs:
+      - { source: patroni_dept, target: /etc/patroni/patroni.yml.tmpl }
+      - { source: schema_node, target: /schema/schema.sql }
+    volumes: [pg-data:/var/lib/postgresql/data]
+    networks: { dms-net: { aliases: [patroni-all] } }
+    stop_grace_period: 30s
+    deploy: { placement: *on-m1, restart_policy: *restart, resources: { limits: { memory: 384M } } }
+  __code__-pg-2:
+    image: ${REGISTRY}/dms/patroni:16-4.0.6
+    environment:
+      <<: *pg-env
+      PATRONI_NAME: __code__-pg-2
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: __code__-pg-2:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: __code__-pg-2:8008
+    configs:
+      - { source: patroni_dept, target: /etc/patroni/patroni.yml.tmpl }
+      - { source: schema_node, target: /schema/schema.sql }
+    volumes: [pg-data:/var/lib/postgresql/data]
+    networks: { dms-net: { aliases: [patroni-all] } }
+    stop_grace_period: 30s
+    deploy: { placement: *on-m2, restart_policy: *restart, resources: { limits: { memory: 384M } } }
+  __code__-pg-3:
+    image: ${REGISTRY}/dms/patroni:16-4.0.6
+    environment:
+      <<: *pg-env
+      PATRONI_NAME: __code__-pg-3
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: __code__-pg-3:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: __code__-pg-3:8008
+    configs:
+      - { source: patroni_dept, target: /etc/patroni/patroni.yml.tmpl }
+      - { source: schema_node, target: /schema/schema.sql }
+    volumes: [pg-data:/var/lib/postgresql/data]
+    networks: { dms-net: { aliases: [patroni-all] } }
+    stop_grace_period: 30s
+    deploy: { placement: *on-m3, restart_policy: *restart, resources: { limits: { memory: 384M } } }
+
+  # Cổng CSDL của phòng: 5432 tới máy chính (ghi, Debezium), 5433 đọc từ bản sao
+  __code__-db:
+    image: ${REGISTRY}/dms/central-ha-tools:1.0
+    command: ["haproxy", "-W", "-db", "-f", "/etc/haproxy/haproxy.cfg"]
+    environment: { PG_NODE_1: __code__-pg-1, PG_NODE_2: __code__-pg-2, PG_NODE_3: __code__-pg-3 }
+    configs: [{ source: haproxy_patroni3, target: /etc/haproxy/haproxy.cfg }]
+    networks: [dms-net]
+    deploy: { mode: global, restart_policy: *restart, resources: { limits: { memory: 64M } } }
+
+  # Node phòng ban: 3 bản, mỗi máy một bản. Bí danh dept-__code__ (gateway, registry gọi) và dept-all (Prometheus).
+  dept-__code__-1:
+    image: ${REGISTRY}/dms/department-service:2.0
+    environment: { <<: *dept-env, SEED_DEMO_USERS: "${SEED_DEMO_USERS:-false}" }
+    networks: { dms-net: { aliases: [dept-__code__, dept-all] } }
+    deploy: { placement: *on-m1, endpoint_mode: dnsrr, restart_policy: *restart, update_config: { order: start-first }, resources: { limits: { memory: 384M } } }
+  dept-__code__-2:
+    image: ${REGISTRY}/dms/department-service:2.0
+    environment: { <<: *dept-env, SEED_DEMO_USERS: "false" }
+    networks: { dms-net: { aliases: [dept-__code__, dept-all] } }
+    deploy: { placement: *on-m2, endpoint_mode: dnsrr, restart_policy: *restart, update_config: { order: start-first }, resources: { limits: { memory: 384M } } }
+  dept-__code__-3:
+    image: ${REGISTRY}/dms/department-service:2.0
+    environment: { <<: *dept-env, SEED_DEMO_USERS: "false" }
+    networks: { dms-net: { aliases: [dept-__code__, dept-all] } }
+    deploy: { placement: *on-m3, endpoint_mode: dnsrr, restart_policy: *restart, update_config: { order: start-first }, resources: { limits: { memory: 384M } } }
+
+networks:
+  dms-net:
+    external: true
+
+volumes:
+  pg-data:
+
+configs:
+  patroni_dept:     { name: "patroni_dept___code___${CFG_VER}",     file: ../../infrastructure/patroni/patroni-dept.yml.tmpl }
+  schema_node:      { name: "schema_node___code___${CFG_VER}",      file: ../../infrastructure/postgres/init-scripts/node/01-schema.sql }
+  haproxy_patroni3: { name: "haproxy_patroni3___code___${CFG_VER}", file: ../../infrastructure/haproxy/patroni-3.cfg }

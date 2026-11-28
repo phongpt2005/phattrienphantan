@@ -1,7 +1,7 @@
 #!/bin/sh
 # Cụm 3 máy: Keepalived giữ một ĐỊA CHỈ ẢO trên mạng LAN (dùng khi ba máy ngồi chung một Wi-Fi/LAN lúc demo).
 # Chạy trên mạng của máy (host network). Client chỉ cần nhớ http://<LAN_VIP>:8000; máy đang giữ địa chỉ chết thì
-# máy khác nhận địa chỉ sau vài giây. Cổng 8000 trên máy nào cũng tới được gateway (routing mesh của Swarm).
+# máy khác nhận địa chỉ sau vài giây. Cổng 8000 công bố chế độ host: chk_gateway kiểm gateway của chính máy này.
 #   LAN_VIP     địa chỉ ảo, vd 192.168.1.250 (chọn địa chỉ trống trong mạng, ngoài dải DHCP nếu được)
 #   LAN_PEERS   địa chỉ LAN của cả 3 máy, cách nhau dấu phẩy
 #   PRIORITY    ưu tiên của máy này (máy ưu tiên cao giữ địa chỉ khi khỏe)

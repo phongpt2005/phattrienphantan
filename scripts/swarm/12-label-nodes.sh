@@ -1,24 +1,39 @@
 #!/usr/bin/env bash
 # ============================================================
-# BƯỚC 4 (máy 1): gắn nhãn m2, m3 cho hai máy vừa tham gia và kiểm tra cụm.
-#   bash scripts/swarm/12-label-nodes.sh                 # tự gắn theo thứ tự tham gia
-#   bash scripts/swarm/12-label-nodes.sh <tên-máy-2> <tên-máy-3>
-# Nhãn machine=m1/m2/m3 quyết định thành phần nào chạy ở máy nào (mỗi máy giữ 1 bản của mỗi thành phần).
+# BƯỚC 4 (máy 1): gắn nhãn machine=m1/m2/m3 cho các máy trong cụm và kiểm tra cụm.
+#   bash scripts/swarm/12-label-nodes.sh
+# Máy đang chạy lệnh (máy quản lý ban đầu) là m1. Máy khác gắn theo tên: tên có "may-2"/"may2" -> m2, "may-3"/"may3" -> m3.
+# Máy chưa nhận ra theo tên thì lấy nhãn còn trống theo thứ tự. Nhãn quyết định thành phần nào chạy ở máy nào.
 # ============================================================
 set -euo pipefail
 SELF=$(docker info --format '{{.Swarm.NodeID}}')
-if [ $# -ge 2 ]; then
-  N2=$(docker node inspect "$1" --format '{{.ID}}'); N3=$(docker node inspect "$2" --format '{{.ID}}')
-else
-  mapfile -t OTHERS < <(docker node ls --format '{{.ID}} {{.Hostname}}' | grep -v "^$SELF" | sort -k2 | awk '{print $1}')
-  [ "${#OTHERS[@]}" -ge 2 ] || { echo "Cụm mới có ${#OTHERS[@]} máy khác (cần 2). Chờ hai máy kia chạy 11-join-cluster.sh."; exit 1; }
-  N2=${OTHERS[0]}; N3=${OTHERS[1]}
-fi
-docker node update --label-add machine=m2 "$N2" >/dev/null
-docker node update --label-add machine=m3 "$N3" >/dev/null
-echo "== Các máy trong cụm"
-docker node ls --format '{{.ID}}' | while read -r id; do
-  docker node inspect "$id" --format '   {{.Spec.Labels.machine}}  {{.Description.Hostname}}  {{.Status.Addr}}  {{.Status.State}}  {{.ManagerStatus.Reachability}}'
+docker node update --label-add machine=m1 "$SELF" >/dev/null
+declare -A USED=([m1]=1)
+UNKNOWN=()
+while read -r id host; do
+  [ "$id" = "$SELF" ] && continue
+  cur=$(docker node inspect "$id" --format '{{index .Spec.Labels "machine"}}')
+  case "$(echo "$host" | tr 'A-Z' 'a-z')" in
+    *may-2*|*may2*) want=m2 ;;
+    *may-3*|*may3*) want=m3 ;;
+    *) want="$cur" ;;
+  esac
+  if [ -n "$want" ] && [ -z "${USED[$want]:-}" ]; then
+    docker node update --label-add machine=$want "$id" >/dev/null; USED[$want]=1
+  else
+    UNKNOWN+=("$id")
+  fi
+done < <(docker node ls --format '{{.ID}} {{.Hostname}}')
+for id in "${UNKNOWN[@]:-}"; do
+  [ -z "$id" ] && continue
+  for m in m2 m3; do
+    if [ -z "${USED[$m]:-}" ]; then docker node update --label-add machine=$m "$id" >/dev/null; USED[$m]=1; break; fi
+  done
 done
+echo "== Các máy trong cụm"
+docker node ls -q | while read -r id; do
+  docker node inspect "$id" --format '   {{index .Spec.Labels "machine"}}  {{.Description.Hostname}}  {{.Status.Addr}}  {{.Status.State}}  {{if .ManagerStatus}}quản lý: {{.ManagerStatus.Reachability}}{{else}}máy thường{{end}}'
+done
+N=$(docker node ls -q | wc -l)
 echo
-echo "Đủ 3 dòng m1, m2, m3 trạng thái ready, reachable: cụm đã sẵn sàng. Bước tiếp: triển khai hệ thống (docs/16 bước 5)."
+[ "$N" -ge 3 ] && echo "Đủ 3 máy. Bước tiếp: bash scripts/swarm/30-deploy.sh" || echo "Cụm mới có $N máy (cần 3)."

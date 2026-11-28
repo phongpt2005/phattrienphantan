@@ -14,3 +14,7 @@ infrastructure/postgres/data
 **/node_modules
 **/dist
 **/*.tsbuildinfo
+
+# Gateway của cụm 3 máy đóng gói giao diện đã build (infrastructure/nginx/Dockerfile.gateway)
+!frontend/dist
+!frontend/dist/**

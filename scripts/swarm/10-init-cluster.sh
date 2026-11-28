@@ -51,10 +51,20 @@ if ! docker service inspect registry >/dev/null 2>&1; then
 fi
 ok "registry tại 127.0.0.1:5000"
 
-say "5. Lệnh cho MÁY 2 và MÁY 3 (gửi riêng cho từng người, đừng đăng công khai)"
-# Tham gia với vai trò manager: 3 manager thì cụm vẫn điều khiển được khi mất 1 máy (quorum 2/3)
+say "5. Sinh tệp hướng dẫn hoàn chỉnh cho MÁY 2 và MÁY 3"
+# Tham gia với vai trò manager: 3 manager thì cụm vẫn điều khiển được khi mất 1 máy (quorum 2/3).
+# Tệp hướng dẫn lấy từ docs/16a và điền sẵn: khóa Tailscale (TS_AUTHKEY), lệnh tham gia (token + địa chỉ máy 1).
+# Tệp này chứa bí mật: nằm ngoài repo, chỉ chủ máy đọc được; gửi riêng cho 2 bạn, không đăng công khai, không commit.
 TOKEN=$(docker swarm join-token -q manager)
+JOIN="bash scripts/swarm/11-join-cluster.sh $TOKEN $TSIP"
+OUTF="$HOME/HUONG-DAN-MAY-2-3.md"
+KEY="${TS_AUTHKEY:-}"
+[ -n "$KEY" ] || KEY="(chưa có khóa: chạy lại 10-init-cluster.sh với TS_AUTHKEY=tskey-auth-... ở đầu lệnh)"
+umask 077
+sed -e "s|__TS_AUTHKEY__|$KEY|g" -e "s|__JOIN_COMMAND__|$JOIN|g" docs/16a-huong-dan-cho-thanh-vien-may-2-3.md > "$OUTF"
+ok "đã sinh $OUTF"
 echo
-echo "   bash scripts/swarm/11-join-cluster.sh $TOKEN $TSIP"
+echo "   Gửi riêng tệp $OUTF cho 2 bạn (vd. lấy về Windows bằng: scp $(whoami)@<địa-chỉ-máy-ảo>:HUONG-DAN-MAY-2-3.md .)"
+echo "   Hai bạn làm theo tệp là tự tham gia cụm và tự gắn nhãn, máy 1 không phải làm gì thêm."
 echo
-echo "Sau khi 2 máy kia tham gia xong, chạy:  bash scripts/swarm/12-label-nodes.sh"
+echo "Theo dõi các máy tham gia:  docker node ls"

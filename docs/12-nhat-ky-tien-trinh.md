@@ -1,6 +1,6 @@
 # 12. Nhật ký tiến trình dự án DMS
 
-Cập nhật lần cuối: 2026-11-26. Mục đích: ghi theo thứ tự thời gian việc đã làm, vì sao làm, kết quả đo, sự cố và việc còn mở. Người đọc có thể hiểu toàn bộ quá trình mà không cần lật lại cuộc trò chuyện.
+Cập nhật lần cuối: 2026-11-29 (giai đoạn P: cụm 3 máy). Mục đích: ghi theo thứ tự thời gian việc đã làm, vì sao làm, kết quả đo, sự cố và việc còn mở. Người đọc có thể hiểu toàn bộ quá trình mà không cần lật lại cuộc trò chuyện.
 
 Tài liệu liên quan: `07-implementation-status.md` (hiện trạng từng gói, chi tiết kiểm thử), `10-goi-b-va-c.md` (lộ trình P0 → P3), `11-p1-kafka-cutover.md` (runbook P1 và điều kiện C1–C4), `05-adr/` (quyết định kiến trúc).
 
@@ -408,6 +408,36 @@ Người dùng yêu cầu "comit và thực hiện tác vụ cho xong toàn bộ
 **Bảng điểm sau khi sửa.** Lượt `20261127_193334`: 9/9 mục, 181 kiểm tra (`hr` 27/27 trong 315 giây; `sentinel` 22/22, chuyển bản chính 9 giây; `vip` 14/14, gateway sập ngắt dài nhất 8 giây, địa chỉ ảo chuyển sau 4 giây). Lượt `20261127_195115`: 5/5 mục, 53 kiểm tra (các mục đi qua Search Gateway). **Tổng hợp: 21/21 mục, 456 kiểm tra đạt, 0 lỗi** (`docs/14`); `autoscale` và `restore` lấy từ lượt trước vì không đi qua mã đã đổi.
 
 **Sai sót của tôi.** Bản đầu của bài kiểm Sentinel chỉ kiểm thu hồi token, nên đạt trong khi thông báo đã hỏng; e2e mới bắt được. Lượt e2e treo ở bảng điểm `162233` tôi đã đoán là do môi trường mà chưa tìm gốc; tới lần thứ ba mới đối chiếu dữ liệu và xác định đúng chỗ treo.
+
+### Giai đoạn P: dựng cụm 3 máy (2026-11-28 đến 2026-11-29)
+
+**Quyết định.** Người dùng yêu cầu triển khai lên 3 máy, HA tối đa, có công cụ theo dõi chuyển đổi và phục hồi, hướng dẫn cài cho thành viên, kịch bản kiểm thử sự cố, và chia container an toàn nhất. Hai câu chốt của người dùng: "đừng bỏ các tính năng hay những điểm mạnh đã làm" và "làm tất cả các phần luôn, chỉ có phần nào bắt buộc 3 máy online mới để lại". Mục tiêu cho buổi chạy đủ 3 máy: "chỉ cần demo những gì đã lên kế hoạch về các tính chất, giải quyết các bài toán và rủi ro". Cách triển khai: Docker Swarm (đề xuất ở `docs/13`). Ba máy nối qua mạng riêng Tailscale. Mọi máy chạy cùng một bộ image, lấy từ kho nội bộ của cụm.
+
+**Đã làm.**
+- Bộ cài đặt `scripts/swarm/00`–`31` và hướng dẫn `docs/16`, `docs/16a` [đã kiểm chứng: máy 2 và máy 3 đã tham gia cụm, có nhãn máy].
+- Stack lõi: etcd 3, CSDL trung tâm Patroni 3 node (commit theo quorum), Kafka 3 broker (rack theo máy), Debezium 3 worker, Redis 3 và Sentinel 3, tìm kiếm 3, content-worker 3, gateway trên mọi máy, MinIO phân tán 3 máy × 2 ổ, giám sát [đã kiểm chứng trên máy 1 và máy 3; máy 2 đang tắt nên phần của máy 2 chưa chạy].
+- Ba phòng HR, ACC, SALES, mỗi phòng là một stack riêng, CSDL 3 node, có connector CDC [đã kiểm chứng: có máy chính, node trả lời, connector HTTP 201].
+- Trang "Theo dõi chuyển đổi" và bảng Grafana chuyển đổi (commit `44ea2c5`).
+- `40-rebalance.sh` (đưa máy chính về máy ưu tiên bằng switchover) [chạy thử `--dry-run` được; chưa chuyển thật vì máy ưu tiên của HR, ACC là máy 2 đang tắt].
+- `50-demo-su-co.sh`: 9 ca tự động có đo RTO/RPO và ca "tắt máy" làm tay [chưa kiểm chứng: cần đủ 3 máy và mạng nối thẳng].
+- `60-backup.sh`, `61-restore-test.sh` (sao lưu mã hóa, khôi phục thử vào CSDL tạm) [đã kiểm chứng: bản `cluster_20261128_173201`, 4 CSDL đọc từ máy chính hiện tại (hai cụm có máy chính ở máy 3), 0 lỗi; khôi phục 12/12: SHA-256 khớp, số dòng từng bảng khớp (trung tâm 9 bảng, mỗi phòng 14 bảng). Lỗi khi nạp đều là `role ... does not exist` (11 và 16 dòng), tức là lệnh cấp quyền cho tài khoản không có ở máy tạm. Kho tệp chưa có trong bản này vì chưa khởi tạo. Lượt khôi phục đầu báo 3 CSDL "không nạp được" do script nạp lúc PostgreSQL tạm đang khởi động lại lần hai; đã sửa để chờ cổng TCP].
+- `docs/17-kich-ban-demo-su-co.md`: bảng tính chất, cơ chế, ca chứng minh và tiêu chí đạt; điều kiện trước buổi demo; rủi ro còn lại.
+
+**Sự cố khi dựng và cách đã xử lý.**
+1. MinIO ngừng phát hành image công khai: Docker Hub báo không có kho, quay.io trả 401. Đổi sang bản đóng gói của Chainguard (cùng mã nguồn MinIO), gộp công cụ `mc` vào cùng image, build và lưu ở kho nội bộ (`dms/minio:1.0`) [đã kiểm chứng: MinIO chạy trên máy 1 và máy 3].
+2. MinIO lần đầu chỉ định dạng ổ khi thấy đủ 3 máy. Máy 2 đang tắt nên kho tệp chưa khởi tạo. Sửa script: kho tệp chưa sẵn sàng thì phòng ban vẫn triển khai và bỏ qua bucket; chạy lại khi đủ máy [đã kiểm chứng: 3 phòng triển khai xong khi kho tệp trả 503].
+3. Sau khi máy 3 rớt mạng rồi quay lại, Swarm để 7 service kẹt `Pending`. Ép xếp lại bằng `docker service update --force` cho các service có máy đích đang sẵn sàng [đã kiểm chứng: 6/6 chạy lại; node-exporter của máy 1 cũng được ép, chưa xác nhận lại].
+4. Cổng 8000 công bố qua routing mesh: cứ hai yêu cầu thì một bị chuyển sang gateway máy khác và treo 8 giây. Đổi sang chế độ host (máy nào thì tới gateway của máy đó; địa chỉ ảo LAN lo chuyển đổi khi máy chết). Cập nhật kiểu "bật bản mới trước" không dùng được với cổng host (lỗi khi tạo container), nên đổi sang "tắt bản cũ trước" [đã kiểm chứng: 6/6 yêu cầu 200, mỗi lần 1–2 ms; trước khi sửa: 3/6].
+5. **Mạng giữa máy 1 và máy 3 đi vòng qua máy chuyển tiếp của Tailscale** (NAT hai đầu không nối thẳng). Đo: mỗi lượt đi về 449–603 ms; gửi 200 KB mất 10 giây. Hệ quả đo được: kết nối CSDL ACC qua HAProxy lỗi đúng 4/8 lần (kết nối nào rơi vào bản HAProxy trên máy 3 thì hết thời gian chờ); đăng nhập trả 500. Đây là giới hạn của mạng, không phải của thiết kế: chia đều kết nối giữa các bản HAProxy chính là cơ chế chịu lỗi khi các máy chung một mạng LAN. Không đổi thiết kế; `50-demo-su-co.sh` tự kiểm mạng và từ chối chạy khi mạng đi vòng.
+6. DNS trong máy ảo của máy 1 chậm 20 giây mỗi lần phân giải, làm kéo image hết thời gian chờ. Người dùng đồng ý; đặt DNS cố định [đã kiểm chứng: phân giải tức thì, kéo image được].
+
+**Sai sót của tôi.** `40-rebalance.sh` lần đầu bỏ qua mọi cụm, vì biến máy ưu tiên rỗng ghi đè giá trị mặc định (đã sửa). Script tạm đồng bộ tệp sang máy ảo một lần không chép được tệp (đường dẫn tương đối), nên lượt sao lưu đầu chạy bản script cũ (đã sửa và chạy lại).
+
+**Việc còn mở.**
+- Cần đủ 3 máy: khởi tạo kho tệp và tạo bucket; chạy `50-demo-su-co.sh` và ghi số đo vào `docs/17` mục 5.
+- Cần cùng một mạng LAN: số đo RTO có ý nghĩa; promote máy 2, 3 thành manager; địa chỉ ảo LAN.
+- Chuyển dữ liệu từ hệ thống một máy sang cụm: cần một khoảng thời gian dừng; chờ nhóm chốt.
+- Chưa commit các thay đổi của giai đoạn này.
 
 ---
 
