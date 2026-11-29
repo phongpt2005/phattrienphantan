@@ -98,6 +98,48 @@ const memberChip = (m: { name: string; status: 'up' | 'down'; primary: boolean; 
   </span>
 );
 
+/** Một ô của bảng vai trò: vai trò của thành phần trên một máy, viết bằng chữ cho người không chuyên. */
+const RoleCell: React.FC<{ comp: ClusterComponent; machineId: string; machineDown: boolean }> = ({ comp, machineId, machineDown }) => {
+  const here = comp.members.filter((m) => m.machine === machineId);
+  if (here.length === 0) return <span className="text-xs text-slate-400">—</span>;
+  return (
+    <div className="flex flex-col gap-1 py-1.5">
+      {here.map((m) => {
+        if (m.status === 'down' || machineDown)
+          return (
+            <Pill key={m.name} tone="danger">
+              <span className="w-1.5 h-1.5 rounded-full bg-red-500" /> Không trả lời
+            </Pill>
+          );
+        if (!comp.hasLeaderRole)
+          return (
+            <Pill key={m.name} tone="success">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Đang phục vụ
+            </Pill>
+          );
+        return m.primary ? (
+          <Pill key={m.name} tone="info">
+            <Crown className="w-3 h-3" /> CHÍNH
+          </Pill>
+        ) : (
+          <Pill key={m.name} tone="neutral">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Bản sao
+          </Pill>
+        );
+      })}
+    </div>
+  );
+};
+
+/** Trạng thái chung của một thành phần, viết bằng chữ. */
+const compState = (c: ClusterComponent): { tone: 'success' | 'warning' | 'danger'; label: string } => {
+  const up = c.members.filter((m) => m.status === 'up').length;
+  if (up === 0) return { tone: 'danger', label: 'Ngừng hoạt động' };
+  if (c.hasLeaderRole && !c.leader) return { tone: 'danger', label: 'Đang bầu bản chính' };
+  if (up < c.members.length) return { tone: 'warning', label: `Hoạt động, thiếu ${c.members.length - up} bản` };
+  return { tone: 'success', label: 'Hoạt động bình thường' };
+};
+
 /** Theo dõi chuyển đổi và phục hồi: máy nào sống, ai đang giữ vai trò chính, từng quy trình chuyển đổi theo các bước. */
 export const ClusterTab: React.FC = () => {
   const [data, setData] = useState<ClusterMap | null>(null);
@@ -161,6 +203,82 @@ export const ClusterTab: React.FC = () => {
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center gap-2">
           <CircleAlert className="w-4 h-4" /> {error}
         </div>
+      )}
+
+      {/* Dải trạng thái tổng: một câu cho người xem không chuyên */}
+      {data && (() => {
+        const noLeader = leaderComps.filter((c) => !c.leader);
+        const machinesDown = data.machines.filter((m) => m.status === 'down');
+        const tone = noLeader.length ? 'danger' : machinesDown.length || down || running ? 'warning' : 'success';
+        const text = noLeader.length
+          ? `Đang chuyển đổi: ${noLeader.map((c) => c.label).join(', ')} đang bầu bản chính mới`
+          : machinesDown.length
+            ? `Hệ thống vẫn hoạt động: ${machinesDown.map((m) => m.label).join(', ')} mất kết nối, các thành phần đã chuyển sang máy còn lại`
+            : down
+              ? `Hệ thống vẫn hoạt động: ${down} bản đang không trả lời, bản còn lại phục vụ thay`
+              : 'Hệ thống hoạt động bình thường: mọi máy sống, mọi thành phần có bản chính và đủ bản sao';
+        const cls = { success: 'border-emerald-200 bg-emerald-50 text-emerald-800', warning: 'border-amber-200 bg-amber-50 text-amber-800', danger: 'border-red-200 bg-red-50 text-red-800' }[tone];
+        return (
+          <div className={`rounded-xl border px-4 py-3 text-sm font-medium flex items-center gap-2 ${cls}`}>
+            {tone === 'success' ? <CheckCircle2 className="w-4 h-4" /> : tone === 'warning' ? <CircleAlert className="w-4 h-4" /> : <Loader2 className="w-4 h-4 animate-spin" />}
+            {text}
+          </div>
+        );
+      })()}
+
+      {/* Bảng vai trò theo máy */}
+      {data && (
+        <Panel title="Vai trò theo máy" note="Mỗi hàng là một thành phần, mỗi cột là một máy. Tắt một máy để xem vai trò CHÍNH chuyển sang máy khác">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr>
+                  <Th>Thành phần</Th>
+                  {data.machines.map((m) => (
+                    <Th key={m.id}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className={`w-1.5 h-1.5 rounded-full ${m.status === 'down' ? 'bg-red-500' : 'bg-emerald-500'}`} />
+                        {m.label}
+                      </span>
+                    </Th>
+                  ))}
+                  <Th>Trạng thái chung</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...leaderComps, ...serviceComps].map((c) => {
+                  const st = compState(c);
+                  return (
+                    <tr key={c.key} className="border-t border-slate-100 align-top">
+                      <Td>
+                        <div className="py-1.5">
+                          <div className="font-medium text-slate-900">{c.label}</div>
+                          <div className="text-xs text-slate-500">{c.hasLeaderRole ? 'Một bản chính, các bản sao dự phòng' : 'Mọi bản cùng phục vụ'}</div>
+                        </div>
+                      </Td>
+                      {data.machines.map((m) => (
+                        <Td key={m.id}>
+                          <RoleCell comp={c} machineId={m.id} machineDown={m.status === 'down'} />
+                        </Td>
+                      ))}
+                      <Td>
+                        <div className="py-1.5">
+                          <Pill tone={st.tone}>{st.label}</Pill>
+                        </div>
+                      </Td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="px-5 py-3 border-t border-slate-100 grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs text-slate-600">
+            <div className="flex items-start gap-2"><Pill tone="info"><Crown className="w-3 h-3" /> CHÍNH</Pill><span>Bản đang nhận ghi. Mỗi thành phần chỉ có đúng một bản chính.</span></div>
+            <div className="flex items-start gap-2"><Pill tone="neutral">Bản sao</Pill><span>Chép dữ liệu liên tục từ bản chính, sẵn sàng lên thay khi bản chính chết.</span></div>
+            <div className="flex items-start gap-2"><Pill tone="success">Đang phục vụ</Pill><span>Thành phần không cần bản chính: mọi bản cùng trả lời người dùng.</span></div>
+            <div className="flex items-start gap-2"><Pill tone="danger">Không trả lời</Pill><span>Bản này chết hoặc máy mất kết nối; bản ở máy khác phục vụ thay.</span></div>
+          </div>
+        </Panel>
       )}
 
       {/* Số liệu tổng */}
