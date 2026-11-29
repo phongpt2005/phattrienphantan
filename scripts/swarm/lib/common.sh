@@ -34,13 +34,18 @@ probe() { docker run --rm --network dms-net $CURL_IMG -s -m 3 -o /dev/null -w '%
 
 # Máy (nhãn machine) đang Ready
 ready_machines() { for n in $(docker node ls -q); do docker node inspect "$n" --format '{{.Status.State}} {{index .Spec.Labels "machine"}}'; done | awk '$1=="ready"{print $2}' | sort | tr '\n' ' '; }
-need_three() {
-  local r; r=$(ready_machines)
-  if [ "$(echo $r | wc -w)" -lt 3 ]; then
-    echo "   Ca này cần đủ 3 máy (đang sẵn sàng: ${r:-không máy nào}). Bật máy còn thiếu rồi chạy lại."; return 1
+# need_machines N: ca cần ít nhất N máy sẵn sàng và mạng giữa các máy đủ nhanh.
+need_machines() {
+  local want=${1:-3} r; r=$(ready_machines)
+  if [ "$(echo $r | wc -w)" -lt "$want" ]; then
+    echo "   Ca này cần ít nhất $want máy (đang sẵn sàng: ${r:-không máy nào}). Bật máy còn thiếu rồi chạy lại."; return 1
   fi
-  net_check || [ "${ALLOW_RELAY:-0}" = 1 ] || { echo "   Mạng giữa các máy đi vòng qua máy chuyển tiếp: số đo RTO sẽ sai. Đưa 3 máy về cùng mạng LAN (hoặc ALLOW_RELAY=1 để vẫn chạy)."; return 1; }
+  [ "$(echo $r | wc -w)" -lt 3 ] && note "chạy với $(echo $r | wc -w)/3 máy ($r): mỗi hệ thống bỏ phiếu chỉ còn vừa đủ đa số"
+  net_check || [ "${ALLOW_RELAY:-0}" = 1 ] || { echo "   Mạng giữa các máy đi vòng qua trạm công cộng hoặc quá chậm: số đo RTO sẽ sai. Dựng trạm riêng (docs/16b) hoặc ngồi chung LAN (ALLOW_RELAY=1 để vẫn chạy)."; return 1; }
 }
+need_three() { need_machines 3; }
+# Ca chịu được khi đang thiếu một máy (còn bản dự phòng ở máy khác). MAY_TOI_THIEU=2 để chạy khi mới có 2 máy.
+need_spare() { need_machines "${MAY_TOI_THIEU:-3}"; }
 
 # Mạng giữa các máy: Tailscale nối thẳng (LAN hoặc UDP xuyên NAT), qua trạm chuyển tiếp riêng của nhóm
 # (peer relay, docs/16b) hay đi vòng qua trạm công cộng DERP (hàng trăm ms, vài chục KB/s: CSDL đồng bộ, etcd và

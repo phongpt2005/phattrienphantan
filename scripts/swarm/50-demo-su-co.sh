@@ -53,7 +53,7 @@ judge_writer() { # dòng KẾT QUẢ
 ca_csdl() { # $1 = scope (central | hr | acc | sales), $2 = tiền tố stack
   local scope=$1 stack=$2 L L2
   say "CSDL $scope: máy chính chết đột ngột -> tự bầu máy chính mới, không mất dữ liệu đã xác nhận"
-  need_three || return 0
+  need_spare || return 0
   ctool status | grep "^$scope "
   L=$(ctool leader "$scope"); [ -n "$L" ] || { bad "cụm $scope không có máy chính lúc bắt đầu"; return; }
   writer_start "$scope" 75; sleep 10
@@ -68,7 +68,7 @@ ca_csdl() { # $1 = scope (central | hr | acc | sales), $2 = tiền tố stack
 
 ca_etcd() {
   say "etcd: mất 1/3 nút (bộ đồng thuận của Patroni) -> còn đa số, máy chính CSDL không đổi, ghi không gián đoạn"
-  need_three || return 0
+  need_three || { note "(mất thêm 1 nút etcd khi chỉ còn 2/3 thì mất đa số)"; return 0; }
   local L=$(ctool leader central)
   writer_start central 40; sleep 5
   kill_svc dms_etcd-1; sleep 25
@@ -81,7 +81,7 @@ redis_master() { docker run --rm --network dms-net redis:7-alpine redis-cli -h r
   SENTINEL get-master-addr-by-name dms-redis 2>/dev/null | head -1; }
 ca_redis() {
   say "Redis: bản chính chết -> Sentinel (3 bản, cần 2 đồng ý) chọn bản chính mới; ứng dụng tự theo"
-  need_three || return 0
+  need_spare || return 0
   local M M2 t0 s
   M=$(redis_master 1); [ -n "$M" ] || M=$(redis_master 2); note "bản chính hiện tại: $M"
   t0=$(date +%s); kill_svc "dms_$M"
@@ -96,7 +96,7 @@ ca_redis() {
 kafka() { docker run --rm -i --network dms-net --entrypoint "/opt/kafka/bin/$1" apache/kafka:3.7.0 --bootstrap-server kafka-1:9092,kafka-2:9092,kafka-3:9092 "${@:2}" 2>/dev/null; }
 ca_kafka() {
   say "Kafka: mất 1/3 broker -> ghi acks=all vẫn được (min.insync.replicas=2), không mất tin, CDC vẫn chạy"
-  need_three || return 0
+  need_three || { note "(mất thêm 1 broker khi chỉ còn 2/3 thì dưới min.insync.replicas=2, Kafka cố ý từ chối ghi)"; return 0; }
   kafka kafka-topics.sh --create --if-not-exists --topic dms-demo-ha --partitions 3 --replication-factor 3 --config min.insync.replicas=2 >/dev/null
   kill_svc dms_kafka-2; sleep 15
   local n=50; seq 1 $n | sed 's/^/demo-/' | kafka kafka-console-producer.sh --topic dms-demo-ha --producer-property acks=all --producer-property delivery.timeout.ms=30000 >/dev/null
@@ -112,7 +112,7 @@ ca_kafka() {
 
 ca_debezium() {
   say "Debezium: worker đang chạy connector chết -> connector chuyển sang worker khác, sự kiện không mất (offset ở Kafka)"
-  need_three || return 0
+  need_spare || return 0
   local w w2 t0
   w=$(docker run --rm --network dms-net $CURL_IMG -s -m 5 http://debezium-1:8083/connectors/outbox-hr/status | grep -o '"worker_id":"[^"]*"' | head -1 | cut -d'"' -f4 | cut -d: -f1)
   [ -n "$w" ] || { bad "không đọc được connector outbox-hr"; return; }
@@ -128,17 +128,20 @@ ca_debezium() {
 
 ca_http() { # $1 tên, $2 service bị tắt, $3 URL thăm dò
   say "$1: một bản chết -> yêu cầu của người dùng vẫn được phục vụ bởi bản còn lại"
-  need_three || return 0
+  need_spare || return 0
+  # $2 là danh sách bản ứng viên: tắt bản đầu tiên đang chạy (bản ở máy đang tắt thì bỏ qua)
+  local victim="" s; for s in $2; do [ "$(running "$s")" = 1 ] && { victim=$s; break; }; done
+  [ -n "$victim" ] || { bad "không có bản nào trong '$2' đang chạy để tắt"; return; }
   local f=$(mktemp); http_loop "$3" 4 40 "$f" & local hp=$!
-  sleep 8; kill_svc "$2"; wait $hp
+  sleep 8; kill_svc "$victim"; wait $hp
   read -r n e gap < <(http_report "$f"); rm -f "$f"
   [ "$e" -eq 0 ] && ok "$n yêu cầu, 0 lỗi" || { [ "$gap" -le 5 ] && ok "$n yêu cầu, $e lỗi trong ${gap}s (trước khi DNS bỏ bản chết)" || bad "$n yêu cầu, $e lỗi, gián đoạn ${gap}s"; }
-  revive "$2"
+  revive "$victim"
 }
 
 ca_minio() {
   say "Kho tệp MinIO: mất 1/3 máy (2/6 ổ) -> vẫn đọc và ghi được, tệp không hỏng (erasure code)"
-  need_three || return 0
+  need_three || { note "(MinIO cần đủ 3 máy để khởi tạo; mất thêm 1 máy khi chỉ còn 2/3 thì dưới ngưỡng ghi)"; return 0; }
   local mc=(docker run --rm --network dms-net -e MC_HOST_c="http://$MINIO_CLUSTER_ROOT_USER:$MINIO_CLUSTER_ROOT_PASSWORD@objstore:9000" --entrypoint sh "$REGISTRY/dms/minio:1.0" -c)
   "${mc[@]}" 'mc mb --ignore-existing c/demo-ha >/dev/null; head -c 2000000 /dev/urandom > /tmp/a; sha256sum /tmp/a | cut -c1-64 > /tmp/h; mc cp -q /tmp/a c/demo-ha/truoc >/dev/null; cat /tmp/h' > /tmp/demo-minio-h
   kill_svc dms_minio-2; sleep 15
@@ -163,7 +166,7 @@ EOF
 }
 
 danh_sach() { cat <<'EOF'
-Các ca (mỗi ca cần đủ 3 máy):
+Các ca (mặc định cần đủ 3 máy; MAY_TOI_THIEU=2 để chạy các ca chịu được khi đang thiếu một máy: csdl, redis, debezium, tim-kiem, node-phong):
   csdl-trung-tam   máy chính CSDL trung tâm chết          -> RTO, RPO = 0, máy cũ quay lại làm bản sao
   csdl-phong       máy chính CSDL phòng HR chết           -> như trên, cho CSDL riêng của phòng
   etcd             mất 1/3 nút etcd                        -> máy chính không đổi, ghi không gián đoạn
@@ -185,15 +188,15 @@ case "${1:-}" in
   redis)          ca_redis ;;
   kafka)          ca_kafka ;;
   debezium)       ca_debezium ;;
-  tim-kiem)       ca_http "Tìm kiếm" dms_search-2 "${SEARCH_PROBE:-$GW/api/search/health}" ;;
-  node-phong)     ca_http "Node phòng HR" dms-hr_dept-hr-2 "${DEPT_PROBE:-$GW/api/dept/hr/health}" ;;
+  tim-kiem)       ca_http "Tìm kiếm" "dms_search-3 dms_search-2 dms_search-1" "${SEARCH_PROBE:-$GW/api/registry/departments/public}" ;;
+  node-phong)     ca_http "Node phòng HR" "dms-hr_dept-hr-3 dms-hr_dept-hr-2 dms-hr_dept-hr-1" "${DEPT_PROBE:-$GW/api/dept/hr/health}" ;;
   kho-tep)        ca_minio ;;
   may)            ca_may ;;
   tat-ca)
-    need_three || exit 1
+    need_spare || exit 1
     ca_csdl central dms; ca_csdl hr dms-hr; ca_etcd; ca_redis; ca_kafka; ca_debezium
-    ca_http "Tìm kiếm" dms_search-2 "${SEARCH_PROBE:-$GW/api/search/health}"
-    ca_http "Node phòng HR" dms-hr_dept-hr-2 "${DEPT_PROBE:-$GW/api/dept/hr/health}"
+    ca_http "Tìm kiếm" "dms_search-3 dms_search-2 dms_search-1" "${SEARCH_PROBE:-$GW/api/registry/departments/public}"
+    ca_http "Node phòng HR" "dms-hr_dept-hr-3 dms-hr_dept-hr-2 dms-hr_dept-hr-1" "${DEPT_PROBE:-$GW/api/dept/hr/health}"
     ca_minio ;;
   *) danh_sach; exit 0 ;;
 esac

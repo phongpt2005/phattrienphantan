@@ -211,27 +211,29 @@ services:
 
   # ---------------------------------------------------------------- Kho tệp: MinIO phân tán 3 máy x 2 ổ (erasure code)
   # Mất trọn một máy (2/6 ổ) vẫn đọc và ghi được. Mỗi phòng có bucket và tài khoản riêng (30-deploy.sh tạo).
+  # endpoint_mode dnsrr: tên minio-N phải trỏ thẳng tới container. Với địa chỉ ảo (VIP), MinIO không nhận ra
+  # chính nó trong danh sách cụm (lỗi "local host () not found in cluster setup").
   minio-1:
     image: ${REGISTRY}/dms/minio:1.0
     command: server --console-address ":9001" http://minio-{1...3}/data{1...2}
     environment: *minio-env
     volumes: [minio-data1:/data1, minio-data2:/data2]
     networks: [dms-net]
-    deploy: { placement: *on-m1, restart_policy: *restart, resources: { limits: { memory: 384M } } }
+    deploy: { placement: *on-m1, endpoint_mode: dnsrr, restart_policy: *restart, resources: { limits: { memory: 384M } } }
   minio-2:
     image: ${REGISTRY}/dms/minio:1.0
     command: server --console-address ":9001" http://minio-{1...3}/data{1...2}
     environment: *minio-env
     volumes: [minio-data1:/data1, minio-data2:/data2]
     networks: [dms-net]
-    deploy: { placement: *on-m2, restart_policy: *restart, resources: { limits: { memory: 384M } } }
+    deploy: { placement: *on-m2, endpoint_mode: dnsrr, restart_policy: *restart, resources: { limits: { memory: 384M } } }
   minio-3:
     image: ${REGISTRY}/dms/minio:1.0
     command: server --console-address ":9001" http://minio-{1...3}/data{1...2}
     environment: *minio-env
     volumes: [minio-data1:/data1, minio-data2:/data2]
     networks: [dms-net]
-    deploy: { placement: *on-m3, restart_policy: *restart, resources: { limits: { memory: 384M } } }
+    deploy: { placement: *on-m3, endpoint_mode: dnsrr, restart_policy: *restart, resources: { limits: { memory: 384M } } }
   objstore:
     image: ${REGISTRY}/dms/central-ha-tools:1.0
     command: ["haproxy", "-W", "-db", "-f", "/etc/haproxy/haproxy.cfg"]
