@@ -24,7 +24,13 @@ DEFAULT_PREF = "central=central-pg-1 hr=hr-pg-2 acc=acc-pg-2 sales=sales-pg-3"
 
 def http(url, method="GET", body=None, timeout=3):
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    # API quản trị của Patroni (switchover, reinitialize) đòi Basic auth: tài khoản patroni / INTERNAL_SERVICE_TOKEN
+    pw = os.environ.get("PATRONI_API_PASSWORD")
+    if method != "GET" and pw:
+        import base64
+        headers["Authorization"] = "Basic " + base64.b64encode(f"patroni:{pw}".encode()).decode()
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.read().decode()
@@ -186,6 +192,16 @@ def main(argv):
     if cmd == "leader":
         print(leader(argv[1]) or "")
         return 0
+    if cmd == "reinit":
+        # Dựng lại một BẢN SAO từ máy chính (xóa dữ liệu của riêng bản sao đó). Từ chối nếu node là máy chính.
+        node = argv[1]
+        scope = node.rsplit("-pg-", 1)[0]
+        if leader(scope) == node:
+            print(f"{node} đang là máy chính: không dựng lại")
+            return 1
+        code, body = http(f"http://{node}:8008/reinitialize", "POST", {"force": True}, timeout=30)
+        print(f"{node}: dựng lại -> HTTP {code} {body.strip()[:120]}")
+        return 0 if code == 200 else 1
     if cmd == "writer":
         a = dict(zip(argv[1::2], argv[2::2]))
         return cmd_writer(a["--scope"], float(a.get("--seconds", 60)))

@@ -25,7 +25,7 @@ ctool() {
   docker run --rm -i --network dms-net -v "$PWD/scripts/swarm/lib:/dms-lib:ro" \
     -e PG_CENTRAL_USER -e PG_CENTRAL_PASSWORD -e PG_CENTRAL_DB -e PG_HR_USER -e PG_HR_PASSWORD -e PG_HR_DB \
     -e PG_ACC_USER -e PG_ACC_PASSWORD -e PG_ACC_DB -e PG_SALES_USER -e PG_SALES_PASSWORD -e PG_SALES_DB \
-    -e DMS_SCOPES="${DMS_SCOPES:-central hr acc sales}" -e PREFERRED="${PREFERRED:-}" \
+    -e DMS_SCOPES="${DMS_SCOPES:-central hr acc sales}" -e PREFERRED="${PREFERRED:-}" -e PATRONI_API_PASSWORD="${INTERNAL_SERVICE_TOKEN:-}" \
     --entrypoint python3 "$TOOL_IMG" /dms-lib/cluster_tool.py "$@"
 }
 
