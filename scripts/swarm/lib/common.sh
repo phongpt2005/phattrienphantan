@@ -42,18 +42,23 @@ need_three() {
   net_check || [ "${ALLOW_RELAY:-0}" = 1 ] || { echo "   Mạng giữa các máy đi vòng qua máy chuyển tiếp: số đo RTO sẽ sai. Đưa 3 máy về cùng mạng LAN (hoặc ALLOW_RELAY=1 để vẫn chạy)."; return 1; }
 }
 
-# Mạng giữa các máy: Tailscale nối thẳng (LAN hoặc UDP xuyên NAT, vài ms) hay đi vòng qua máy chuyển tiếp DERP
-# (hàng trăm ms, vài chục KB/s: CSDL đồng bộ, etcd và Kafka đều chậm theo). Trả 1 nếu có cặp máy đi vòng.
+# Mạng giữa các máy: Tailscale nối thẳng (LAN hoặc UDP xuyên NAT), qua trạm chuyển tiếp riêng của nhóm
+# (peer relay, docs/16b) hay đi vòng qua trạm công cộng DERP (hàng trăm ms, vài chục KB/s: CSDL đồng bộ, etcd và
+# Kafka đều chậm theo). Trả 1 nếu có cặp máy đi vòng DERP hoặc chậm hơn NET_MAX_MS (mặc định 150 ms).
 net_check() {
   command -v tailscale >/dev/null || return 0
-  local bad=0 ip line
+  local bad=0 ip line ms
   # Dòng đầu của tailscale status là chính máy này; các dòng sau là máy khác (bỏ máy đang offline)
-  for ip in $(tailscale status 2>/dev/null | awk 'NR>1 && $1 ~ /^100\./ && !/offline/ {print $1}'); do
+  # Bỏ qua trạm chuyển tiếp (thiết bị có nhãn, cột chủ sở hữu là tagged-devices): chỉ đo giữa các máy của cụm
+  for ip in $(tailscale status 2>/dev/null | awk 'NR>1 && $1 ~ /^100\./ && !/offline/ && !/tagged-devices/ {print $1}'); do
     line=$(timeout 10 tailscale ping -c 1 "$ip" 2>&1 | grep pong | tail -1)
+    ms=$(echo "$line" | grep -o 'in [0-9.]*ms' | grep -o '[0-9]*' | head -1)
     case "$line" in
-      *DERP*) note "mạng tới $ip: đi vòng ($line)"; bad=1;;
-      *pong*) note "mạng tới $ip: nối thẳng ($line)";;
-      *)      note "mạng tới $ip: không trả lời"; bad=1;;
+      *DERP*)       note "mạng tới $ip: đi vòng qua trạm công cộng ($line)"; bad=1;;
+      *peer-relay*) if [ "${ms:-9999}" -le "${NET_MAX_MS:-150}" ]; then note "mạng tới $ip: qua trạm chuyển tiếp riêng, ${ms} ms"
+                    else note "mạng tới $ip: qua trạm riêng nhưng chậm (${ms} ms > ${NET_MAX_MS:-150})"; bad=1; fi;;
+      *pong*)       note "mạng tới $ip: nối thẳng, ${ms} ms";;
+      *)            note "mạng tới $ip: không trả lời"; bad=1;;
     esac
   done
   return $bad

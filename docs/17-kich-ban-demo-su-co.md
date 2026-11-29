@@ -8,7 +8,7 @@ Mục tiêu (từ `13-de-xuat-trien-khai-3-may.md`): **mất trọn một máy b
 
 | # | Việc | Lệnh (chạy trên máy 1) | Đạt khi |
 |---|---|---|---|
-| 1 | Ba máy nối thẳng với nhau (cùng mạng LAN hoặc Tailscale nối trực tiếp) | `tailscale ping <máy>` | Không có dòng "via DERP". Nếu đi vòng qua máy chuyển tiếp thì CSDL đồng bộ, etcd và Kafka đều chậm theo, và số đo RTO không còn ý nghĩa (xem mục 6) |
+| 1 | Ba máy nối thẳng với nhau (cùng mạng LAN, Tailscale nối trực tiếp, hoặc qua trạm chuyển tiếp riêng theo `docs/16b`) | `tailscale ping <máy>` | Không có dòng "via DERP", thời gian dưới 150 ms. Nếu đi vòng qua máy chuyển tiếp thì CSDL đồng bộ, etcd và Kafka đều chậm theo, và số đo RTO không còn ý nghĩa (xem mục 6) |
 | 2 | Ba máy đều là manager của Swarm | `docker node promote <máy 2> <máy 3>` | `docker node ls`: ba dòng Leader/Reachable. Nếu chỉ máy 1 là manager thì mất máy 1 làm Swarm không xếp lại được container (các cụm CSDL, Redis, Kafka vẫn tự chuyển vì không phụ thuộc Swarm) |
 | 3 | Kho tệp đã khởi tạo, mỗi phòng có bucket | `bash scripts/swarm/31-deploy-department.sh HR` (lặp cho ACC, SALES) | Bước 1 in tên bucket, không còn "CHƯA". MinIO chỉ định dạng ổ lần đầu khi thấy đủ 3 máy |
 | 4 | Máy chính của từng CSDL ở máy ưu tiên | `bash scripts/swarm/40-rebalance.sh` | Trung tâm ở máy 1, HR và ACC ở máy 2, SALES ở máy 3 |
@@ -61,7 +61,7 @@ Chưa chạy trên đủ 3 máy. Ghi số đo vào đây sau buổi chạy, kèm
 
 | Rủi ro | Ảnh hưởng | Xử lý |
 |---|---|---|
-| Các máy đi vòng qua máy chuyển tiếp của Tailscale (NAT hai đầu không nối thẳng được) | Đo được trong lúc dựng cụm: khoảng 0,5 giây mỗi lượt đi về và vài chục KB/s; một nửa kết nối CSDL hết thời gian chờ | Demo trên cùng mạng LAN. `50-demo-su-co.sh` tự kiểm và từ chối chạy khi mạng đi vòng |
+| Các máy đi vòng qua máy chuyển tiếp của Tailscale (NAT hai đầu không nối thẳng được) | Đo được trong lúc dựng cụm: khoảng 0,5 giây mỗi lượt đi về và vài chục KB/s; một nửa kết nối CSDL hết thời gian chờ | Trạm chuyển tiếp riêng (Peer Relay) trên máy chủ ảo, xem `docs/16b-tram-chuyen-tiep.md`; hoặc demo trên cùng mạng LAN. `50-demo-su-co.sh` tự kiểm và từ chối chạy khi mạng đi vòng hoặc chậm hơn 150 ms |
 | MinIO lần đầu cần đủ 3 máy để định dạng ổ | Chưa có kho tệp khi thiếu máy lúc dựng | Phòng ban vẫn chạy (bỏ qua bucket), chạy lại `31-deploy-department.sh` khi đủ máy. Sau khi đã định dạng, mất 1 máy vẫn đọc ghi được |
 | Chỉ máy 1 là manager khi dựng qua Internet | Mất máy 1 thì Swarm không xếp lại container | Promote máy 2, 3 khi cùng LAN (mục 1, bước 2) |
 | Image MinIO công khai đã ngừng phát hành | Không kéo được bản chính thức | Dùng bản đóng gói Chainguard (cùng mã nguồn), build lại và lưu trong kho nội bộ của cụm (`dms/minio:1.0`) |

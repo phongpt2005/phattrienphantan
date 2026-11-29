@@ -431,12 +431,18 @@ Người dùng yêu cầu "comit và thực hiện tác vụ cho xong toàn bộ
 5. **Mạng giữa máy 1 và máy 3 đi vòng qua máy chuyển tiếp của Tailscale** (NAT hai đầu không nối thẳng). Đo: mỗi lượt đi về 449–603 ms; gửi 200 KB mất 10 giây. Hệ quả đo được: kết nối CSDL ACC qua HAProxy lỗi đúng 4/8 lần (kết nối nào rơi vào bản HAProxy trên máy 3 thì hết thời gian chờ); đăng nhập trả 500. Đây là giới hạn của mạng, không phải của thiết kế: chia đều kết nối giữa các bản HAProxy chính là cơ chế chịu lỗi khi các máy chung một mạng LAN. Không đổi thiết kế; `50-demo-su-co.sh` tự kiểm mạng và từ chối chạy khi mạng đi vòng.
 6. DNS trong máy ảo của máy 1 chậm 20 giây mỗi lần phân giải, làm kéo image hết thời gian chờ. Người dùng đồng ý; đặt DNS cố định [đã kiểm chứng: phân giải tức thì, kéo image được].
 
+7. **Trạm chuyển tiếp riêng (Peer Relay) trên một VPS nhỏ ở Việt Nam** (`docs/16b-tram-chuyen-tiep.md`). Người dùng chọn sau khi thử Azure for Students (không đủ điều kiện) và Oracle Cloud (cần thẻ vật lý). VPS chỉ chuyển tiếp gói tin đã mã hóa, không chứa dữ liệu, không vào Swarm. Vào VPS bằng chìa khóa SSH do người dùng thêm (tôi không dùng mật khẩu); người dùng tự duyệt VPS vào Tailscale và thêm quyền `tailscale.com/cap/relay` [đã kiểm chứng: máy 1 → máy 3 `via peer-relay`, 109–142 ms (trước: 449–631 ms qua trạm công cộng); trạm → máy 3: 30–34 ms; ping thường từ mạng nhà máy 1 tới VPS trung bình 122 ms, nên chặng chậm nằm ở đường mạng nhà máy 1].
+8. **Máy ảo của máy 1 bị tắt và bật lại liên tục.** Tác vụ giữ máy ảo chạy đã khởi động lúc đăng nhập nhưng sau đó bị dừng (mã kết thúc `0xC000013A`). Không còn tiến trình nào giữ máy ảo, nên mỗi lần một lệnh kiểm tra kết thúc, hệ điều hành chủ tắt máy ảo; lệnh sau khởi động lại từ đầu. Đo: Docker khởi động 9 lần sau lần khởi động máy ảo, 10 lần "Journal started" trong 60 phút. Hậu quả: node phòng ban trên máy 1 không lên được, các CSDL phải bắt kịp lại, đăng nhập lỗi. Sửa: chạy lại tác vụ giữ máy ảo [đã kiểm chứng: 3 phút sau không còn lần khởi động lại; 4 cụm CSDL có máy chính và bản sao streaming theo quorum; đăng nhập 4 vai HTTP 201].
+9. Sau các lần khởi động lại đó, tên `acc-db` (bộ định tuyến CSDL ACC) không còn phân giải được trên máy 1, trong khi tên của HR vẫn được. Ép tạo lại task không đủ; xóa service rồi tạo lại từ tệp stack của ACC với **đúng phiên bản cấu hình đang dùng** (tránh khởi động lại các node CSDL) [đã kiểm chứng: 20/20 kết nối thành công]. Node-exporter máy 1 lỗi vì thư mục gốc ở chế độ `private`; đặt `shared` (chưa bền qua lần khởi động máy ảo sau).
+10. Script kiểm mạng tính cả chính trạm chuyển tiếp (đi vòng DERP) là lỗi; đã bỏ qua thiết bị có nhãn khi đo.
+
 **Sai sót của tôi.** `40-rebalance.sh` lần đầu bỏ qua mọi cụm, vì biến máy ưu tiên rỗng ghi đè giá trị mặc định (đã sửa). Script tạm đồng bộ tệp sang máy ảo một lần không chép được tệp (đường dẫn tương đối), nên lượt sao lưu đầu chạy bản script cũ (đã sửa và chạy lại).
 
 **Việc còn mở.**
 - Cần đủ 3 máy: khởi tạo kho tệp và tạo bucket; chạy `50-demo-su-co.sh` và ghi số đo vào `docs/17` mục 5.
 - Cần cùng một mạng LAN: số đo RTO có ý nghĩa; promote máy 2, 3 thành manager; địa chỉ ảo LAN.
 - Chuyển dữ liệu từ hệ thống một máy sang cụm: cần một khoảng thời gian dừng; chờ nhóm chốt.
+- Làm bền cho máy 1 (người dùng đồng ý): tác vụ giữ máy ảo đổi thành vòng lặp, tiến trình giữ thoát thì 5 giây sau chạy lại, cộng tự chạy lại tác vụ khi lỗi [đã kiểm chứng: dừng tiến trình giữ, 9 giây sau đã có tiến trình mới]; máy ảo tự đặt thư mục gốc ở chế độ `shared` mỗi lần khởi động [chưa kiểm chứng: chỉ có hiệu lực ở lần khởi động máy ảo tới, chưa khởi động lại để thử vì sẽ gián đoạn cụm].
 - Chưa commit các thay đổi của giai đoạn này.
 
 ---

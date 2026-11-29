@@ -131,7 +131,7 @@ Các script vận hành khác (chạy trên Máy 1):
 | `60-backup.sh` | Sao lưu mã hóa CSDL và kho tệp ra thư mục ngoài máy (đặt bằng `BACKUP_DIR`) |
 | `61-restore-test.sh` | Khôi phục thử bản sao lưu mới nhất vào CSDL tạm, so số dòng từng bảng |
 
-**Mạng phải nối thẳng.** Nếu `tailscale ping <máy khác>` báo "via DERP", gói tin đang đi vòng qua máy chuyển tiếp ở nước ngoài: mỗi lượt đi về mất hàng trăm ms và tốc độ chỉ vài chục KB/s. Cụm vẫn đứng nhưng CSDL đồng bộ, etcd và Kafka đều chậm theo, và nhiều yêu cầu hết thời gian chờ. Khi đó hãy dùng cụm để kiểm tra cài đặt, còn demo và đo đạc thì làm khi 3 máy chung một mạng LAN (mục 6).
+**Mạng phải nối thẳng.** Nếu `tailscale ping <máy khác>` báo "via DERP", gói tin đang đi vòng qua máy chuyển tiếp ở nước ngoài: mỗi lượt đi về mất hàng trăm ms và tốc độ chỉ vài chục KB/s. Cụm vẫn đứng nhưng CSDL đồng bộ, etcd và Kafka đều chậm theo, và nhiều yêu cầu hết thời gian chờ. Cách sửa khi ba máy ở ba nơi: dựng một trạm chuyển tiếp riêng trên một VPS nhỏ ở Việt Nam, xem `docs/16b-tram-chuyen-tiep.md`. Cách dự phòng: ngồi chung một mạng LAN (mục 6).
 
 Chuyển dữ liệu từ hệ thống một máy sang cụm: chưa làm, vì cần một khoảng thời gian dừng để đọc dữ liệu cũ.
 
