@@ -79,8 +79,9 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
   }, [isOpen, initialCentralDocId, initialDocTitle, initialTargetDept, currentDept, defaultTargetDept]);
 
   const handleSelectCatalogDoc = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const id = Number(e.target.value);
-    const item = catalog.find((c) => c.central_doc_id === id);
+    // Mã từ CSDL là BIGINT nên API trả về dạng chuỗi: so sánh theo chuỗi (so số với chuỗi bằng === không bao giờ khớp,
+    // khiến ô chọn luôn bật về tài liệu đầu tiên)
+    const item = catalog.find((c) => String(c.central_doc_id) === e.target.value);
     if (item) {
       setSelectedCentralDocId(item.central_doc_id);
       setSelectedTitle(item.title);
