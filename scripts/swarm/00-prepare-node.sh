@@ -63,6 +63,18 @@ echo 'vm.max_map_count=262144' | $SUDO tee /etc/sysctl.d/99-dms.conf >/dev/null
 echo 'net.ipv4.ip_nonlocal_bind=1' | $SUDO tee -a /etc/sysctl.d/99-dms.conf >/dev/null
 $SUDO sysctl --system >/dev/null
 ok "sysctl đã đặt"
+# Docker chờ Tailscale có địa chỉ rồi mới chạy: Swarm nghe trên địa chỉ Tailscale, chạy trước thì máy mất vai trò trong cụm
+$SUDO mkdir -p /etc/systemd/system/docker.service.d
+printf '%s\n' '[Unit]' 'After=tailscaled.service' 'Wants=tailscaled.service' '[Service]' \
+  "ExecStartPre=/bin/sh -c 'for i in \$(seq 1 90); do tailscale ip -4 >/dev/null 2>&1 && exit 0; sleep 1; done; exit 0'" \
+  | $SUDO tee /etc/systemd/system/docker.service.d/10-cho-tailscale.conf >/dev/null
+$SUDO systemctl daemon-reload
+ok "Docker chờ Tailscale khi khởi động"
+# Máy ảo VirtualBox trên Windows có Hyper-V chạy ở chế độ chậm (biểu tượng con rùa): CPU chậm nhiều lần, cụm hỏng theo
+if [ -r /sys/class/dmi/id/product_name ] && grep -qi virtualbox /sys/class/dmi/id/product_name; then
+  echo "   CHÚ Ý: đây là máy ảo VirtualBox. Nếu cửa sổ máy ảo có biểu tượng con rùa xanh, trên Windows chạy"
+  echo "   'bcdedit /set hypervisorlaunchtype off' (quyền Admin), tắt Memory integrity, rồi khởi động lại."
+fi
 
 say "5. Thông tin gửi cho người dựng cụm (máy 1)"
 LANIP=$(ip -o -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')

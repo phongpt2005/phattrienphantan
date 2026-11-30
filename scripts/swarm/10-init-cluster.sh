@@ -19,6 +19,8 @@ if [ "$(docker info --format '{{.Swarm.LocalNodeState}}')" = active ]; then
 else
   docker swarm init --advertise-addr "$TSIP" --data-path-addr "$TSIP" --listen-addr "$TSIP:2377"
 fi
+# Mạng giữa nhà có lúc trễ hàng trăm ms: nhịp tim 20 s để cụm không tưởng nhầm máy đang bận là đã chết
+docker swarm update --dispatcher-heartbeat 20s >/dev/null && ok "nhịp tim Swarm 20 giây"
 
 say "2. Mạng ingress và overlay (MTU $MTU)"
 if [ "$(docker network inspect ingress --format '{{index .Options "com.docker.network.driver.mtu"}}' 2>/dev/null)" != "$MTU" ]; then

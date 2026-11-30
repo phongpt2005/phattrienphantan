@@ -210,7 +210,9 @@ export class RegistryService implements OnModuleInit, OnModuleDestroy {
     const res = await this.pool.query(
       `UPDATE department d
           SET last_heartbeat_at = NOW(),
-              lifecycle = CASE WHEN d.lifecycle IN ('DEGRADED', 'PROVISIONING') THEN 'ACTIVE' ELSE d.lifecycle END
+              -- Phòng chạy nhiều bản (mỗi máy một bản): một bản tắt có trật tự đưa phòng về DRAINING, nhưng nhịp tim
+              -- của bản còn sống chứng tỏ phòng vẫn phục vụ, nên đưa về ACTIVE. Cả phòng dừng thì không còn nhịp tim.
+              lifecycle = CASE WHEN d.lifecycle IN ('DEGRADED', 'PROVISIONING', 'DRAINING') THEN 'ACTIVE' ELSE d.lifecycle END
          FROM (SELECT dept_code, lifecycle FROM department WHERE dept_code = $1 FOR UPDATE) o
         WHERE d.dept_code = o.dept_code AND d.lifecycle <> 'RETIRED'
         RETURNING d.lifecycle, o.lifecycle AS prev_lifecycle`,
@@ -223,7 +225,12 @@ export class RegistryService implements OnModuleInit, OnModuleDestroy {
     const row = res.rows[0];
     if (row.prev_lifecycle !== row.lifecycle) {
       this.cache = null;
-      await this.recordTransition(String(code).toUpperCase(), row.prev_lifecycle, row.lifecycle, 'Heartbeat trở lại');
+      await this.recordTransition(
+        String(code).toUpperCase(),
+        row.prev_lifecycle,
+        row.lifecycle,
+        row.prev_lifecycle === 'DRAINING' ? 'Bản khác của phòng vẫn gửi nhịp tim' : 'Heartbeat trở lại',
+      );
     }
     return { lifecycle: row.lifecycle };
   }
