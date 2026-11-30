@@ -227,9 +227,8 @@ Máy 2 đang giữ máy chính của HR và ACC (sau `40-rebalance.sh`), nên đ
 
 | Ngày | Số máy | Mạng | Ca | Kết quả | Số đo (RTO, dòng mất, thời gian chuyển) |
 |---|---|---|---|---|---|
-| | | | | | |
-
-Chưa có lượt chạy nào trên đủ 3 máy.
+| 2026-11-30 | 3/3 | Nối thẳng (8–18 ms) | `csdl-trung-tam` | **4/4 ĐẠT** | RTO 4,5 s; 190 lần ghi đã xác nhận, mất 0 dòng; máy chính chuyển máy 1 → máy 3; máy 1 quay lại làm bản sao |
+| 2026-11-30 | 3/3 | Nối thẳng | `40-rebalance.sh` | 2/3 chuyển được | ACC → máy 2 trong 3,2 s; SALES → máy 3 trong 7,2 s; HR bị từ chối vì bản đích chưa nằm trong nhóm xác nhận đồng bộ (cơ chế bảo vệ đúng) |
 
 ---
 
