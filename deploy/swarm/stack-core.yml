@@ -342,7 +342,16 @@ services:
       AUTO_REINIT: "on"
     configs: [{ source: cluster_tool, target: /cluster_tool.py }]
     networks: [dms-net]
-    deploy: { placement: *on-m1, restart_policy: *restart, resources: { limits: { memory: 64M } } }
+    # Không gắn máy: máy đang chạy failback chết thì Swarm (3 manager) chuyển nó sang máy khác
+    deploy: { replicas: 1, restart_policy: *restart, resources: { limits: { memory: 64M } } }
+
+  # Cổng 127.0.0.1:8080 trên mọi máy cho trình duyệt của chính máy đó (Tailscale chạy trong máy ảo nên trình duyệt
+  # không đi được địa chỉ 100.x). Chỉ nghe ở 127.0.0.1, không mở ra mạng. Tắt máy nào thì mở giao diện ở máy khác.
+  ui-local:
+    image: alpine/socat:1.8.0.0
+    command: ["tcp-listen:8080,bind=127.0.0.1,fork,reuseaddr", "tcp:127.0.0.1:8000"]
+    networks: [hostnet]
+    deploy: { mode: global, restart_policy: *restart, resources: { limits: { memory: 16M } } }
 
   # Tự khởi động lại task Debezium bị FAILED hoặc treo sau đứt mạng (như bản một máy, hỏi lần lượt 3 worker)
   connector-watchdog:

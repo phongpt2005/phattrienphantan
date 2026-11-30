@@ -61,11 +61,13 @@ say "6. Kho tệp"
 
 say "7. Cổng vào và đăng nhập"
 if ! curl -s -m 5 -o /dev/null http://127.0.0.1:8080/health; then
-  docker rm -f dms-ui-local >/dev/null 2>&1
-  docker run -d --name dms-ui-local --restart unless-stopped --network host alpine/socat:1.8.0.0 \
-    tcp-listen:8080,bind=127.0.0.1,fork,reuseaddr tcp:127.0.0.1:8000 >/dev/null && note "đã mở lại cổng 127.0.0.1:8080"
-  sleep 2
+  if docker service inspect dms_ui-local >/dev/null 2>&1; then docker service update -d -q --force dms_ui-local >/dev/null
+  else docker service create -d -q --name dms_ui-local --mode global --network host --restart-condition any alpine/socat:1.8.0.0 \
+    tcp-listen:8080,bind=127.0.0.1,fork,reuseaddr tcp:127.0.0.1:8000 >/dev/null; fi
+  note "đã mở lại cổng 127.0.0.1:8080 trên mọi máy"; sleep 15
 fi
+mgr=$(docker node ls --format '{{.ManagerStatus}}' | grep -cE 'Leader|Reachable')
+[ "$mgr" -ge 3 ] && ok "3 máy điều khiển cụm: tắt máy nào cụm vẫn tự xếp lại" || warn "chỉ $mgr máy điều khiển cụm: tắt máy điều khiển thì cụm không xếp lại được container"
 [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/health)" = 200 ] && ok "giao diện: http://127.0.0.1:8080 (trình duyệt trên máy 1)" || bad "cổng 8080 không trả lời"
 lg=$(curl -s -m 20 -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/api/dept/acc/auth/login -H 'content-type: application/json' \
   -d "{\"username\":\"admin\",\"password\":\"$DEMO_ADMIN_PASSWORD\"}")

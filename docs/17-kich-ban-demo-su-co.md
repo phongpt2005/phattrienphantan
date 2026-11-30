@@ -31,6 +31,8 @@ Trên máy 1, trong thư mục `dms`:
 
 **Demo lặp lại không cần lệnh:** thành phần `failback` của cụm giữ bản chính mọi CSDL ở máy 3. Tắt máy 3 thì máy khác tự lên thay; bật lại máy 3, khi các bản sao ở đó đã chép bù và ổn định 60 giây, failback tự chuyển bản chính về máy 3 (switchover có kiểm soát, không mất dữ liệu, mỗi CSDL gián đoạn vài giây). Nó cũng tự dựng lại bản sao đứng quá 2 phút sau khi đổi máy chính. Đo ngày 2026-11-30: tắt 4 node CSDL máy 3, cả 4 có bản chính mới sau 18 giây; bật lại, cả 4 về máy 3 sau 100 giây. Muốn giữ nguyên chỗ sau sự cố (dùng thật): `FAILBACK=off`; muốn đưa bản chính về máy khác: `45-san-sang-demo.sh m2`.
 
+**Tắt máy 1 (hoặc bất kỳ máy nào):** cả 3 máy là máy điều khiển cụm Swarm (manager), nên tắt một máy thì 2 máy còn lại vẫn đủ đa số để tự xếp lại container; failback cũng tự chuyển sang máy khác. Mọi máy đều có cổng giao diện `http://127.0.0.1:8080`: khi demo tắt máy 1, chiếu màn hình và thao tác từ trình duyệt của máy 3. Ở ba nơi khác nhau không có địa chỉ ảo chung, nên người dùng đang ở máy bị tắt phải mở giao diện ở máy khác (cửa vào chưa trong suốt; trong LAN có địa chỉ ảo thì trong suốt). Muốn bản chính các CSDL nằm ở máy 1 trước khi tắt máy 1: `bash scripts/swarm/45-san-sang-demo.sh m1`, rồi đặt failback ưu tiên máy 1 (biến `FAILBACK_PREFERRED`), nếu không failback sẽ đưa bản chính về máy 3.
+
 Bảng dưới là các bước chi tiết, dùng khi một mục ở trên không đạt.
 
 ### Trước một ngày
