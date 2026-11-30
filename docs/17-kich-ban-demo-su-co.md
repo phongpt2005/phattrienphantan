@@ -26,8 +26,10 @@ Tài khoản demo (mật khẩu trong `.env`: `DEMO_STAFF_PASSWORD`, `DEMO_MANAG
 ### Cách nhanh (khuyên dùng)
 
 Trên máy 1, trong thư mục `dms`:
-1. `bash scripts/swarm/45-san-sang-demo.sh m3`: đưa bản chính của mọi CSDL về máy 3 (để demo "tắt máy 3, máy khác lên thay"; sau mỗi lượt demo bản chính đã ở máy khác và hệ thống cố ý không tự chuyển ngược, nên trước mỗi lượt chạy lại lệnh này), rồi kiểm tra 3 máy, mạng, etcd, CSDL, kho tệp, cổng vào và đăng nhập; tự sửa service kẹt và cổng `127.0.0.1:8080`. Dòng cuối phải là **SẴN SÀNG DEMO**.
+1. `bash scripts/swarm/45-san-sang-demo.sh`: kiểm tra 3 máy, mạng, etcd, CSDL, kho tệp, cổng vào và đăng nhập; tự sửa service kẹt và cổng `127.0.0.1:8080`. Dòng cuối phải là **SẴN SÀNG DEMO**.
 2. Lần đầu: `bash scripts/swarm/46-du-lieu-mau.sh` để tạo tài liệu mẫu ở 3 phòng (công khai và nội bộ, có tệp PDF để tìm trong nội dung). Chạy lại không tạo trùng.
+
+**Demo lặp lại không cần lệnh:** thành phần `failback` của cụm giữ bản chính mọi CSDL ở máy 3. Tắt máy 3 thì máy khác tự lên thay; bật lại máy 3, khi các bản sao ở đó đã chép bù và ổn định 60 giây, failback tự chuyển bản chính về máy 3 (switchover có kiểm soát, không mất dữ liệu, mỗi CSDL gián đoạn vài giây). Nó cũng tự dựng lại bản sao đứng quá 2 phút sau khi đổi máy chính. Đo ngày 2026-11-30: tắt 4 node CSDL máy 3, cả 4 có bản chính mới sau 18 giây; bật lại, cả 4 về máy 3 sau 100 giây. Muốn giữ nguyên chỗ sau sự cố (dùng thật): `FAILBACK=off`; muốn đưa bản chính về máy khác: `45-san-sang-demo.sh m2`.
 
 Bảng dưới là các bước chi tiết, dùng khi một mục ở trên không đạt.
 

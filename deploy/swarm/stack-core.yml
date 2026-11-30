@@ -328,6 +328,22 @@ services:
     networks: [dms-net]
     deploy: { placement: *on-m3, restart_policy: *restart, resources: { limits: { memory: 768M } } }
 
+  # Trả bản chính CSDL về máy ưu tiên khi máy đó quay lại và đã chép bù ổn định 60 giây (switchover có kiểm soát),
+  # và dựng lại bản sao đứng quá 2 phút sau khi đổi máy chính. FAILBACK=off để giữ nguyên chỗ sau sự cố.
+  # PREFERRED mặc định đặt mọi bản chính ở máy 3 cho demo "tắt máy 3"; bố trí chuẩn: xem DEFAULT_PREF trong cluster_tool.py.
+  failback:
+    image: ${REGISTRY}/dms/patroni:16-4.0.6-r2
+    entrypoint: ["python3", "/cluster_tool.py", "watch"]
+    environment:
+      PATRONI_API_PASSWORD: "${INTERNAL_SERVICE_TOKEN}"
+      DMS_SCOPES: "central hr acc sales"
+      PREFERRED: "${FAILBACK_PREFERRED:-central=central-pg-3 hr=hr-pg-3 acc=acc-pg-3 sales=sales-pg-3}"
+      FAILBACK: "${FAILBACK:-on}"
+      AUTO_REINIT: "on"
+    configs: [{ source: cluster_tool, target: /cluster_tool.py }]
+    networks: [dms-net]
+    deploy: { placement: *on-m1, restart_policy: *restart, resources: { limits: { memory: 64M } } }
+
   # Tự khởi động lại task Debezium bị FAILED hoặc treo sau đứt mạng (như bản một máy, hỏi lần lượt 3 worker)
   connector-watchdog:
     image: quay.io/debezium/connect:2.7
@@ -518,6 +534,7 @@ configs:
   schema_central:       { name: "schema_central_${CFG_VER}",       file: ../../infrastructure/postgres/init-scripts/central/01-schema.sql }
   haproxy_patroni3:     { name: "haproxy_patroni3_${CFG_VER}",     file: ../../infrastructure/haproxy/patroni-3.cfg }
   haproxy_objstore:     { name: "haproxy_objstore_${CFG_VER}",     file: ../../infrastructure/haproxy/objstore.cfg }
+  cluster_tool:         { name: "cluster_tool_${CFG_VER}",         file: ../../scripts/swarm/lib/cluster_tool.py }
   redis_start:          { name: "redis_start_${CFG_VER}",          file: ../../infrastructure/redis/start-redis-swarm.sh }
   sentinel_start:       { name: "sentinel_start_${CFG_VER}",       file: ../../infrastructure/redis/start-sentinel-swarm.sh }
   hr_edge_conf:         { name: "hr_edge_conf_${CFG_VER}",         file: ../../infrastructure/site/hr-edge.conf }

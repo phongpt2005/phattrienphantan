@@ -121,6 +121,64 @@ def cmd_rebalance(dry):
     return rc
 
 
+def cmd_watch():
+    """Chạy mãi (service failback của cụm). Mỗi 15 giây, với từng cụm CSDL:
+    - Trả bản chính về máy ưu tiên (PREFERRED) khi bản sao ở máy đó đã streaming, trễ dưới 1 MB, liên tục >= STABLE_SECONDS.
+      Dùng switchover có kiểm soát (không mất dữ liệu). Bật/tắt bằng FAILBACK=on/off.
+    - Dựng lại bản sao (không phải máy chính) đứng ở stopped / start failed quá REINIT_AFTER giây (lỗi lệch dòng thời gian
+      sau khi đổi máy chính mà pg_rewind không xử lý được). Bật/tắt bằng AUTO_REINIT=on/off.
+    Không làm gì khi cụm không có máy chính (đang bầu) hoặc etcd không trả lời."""
+    pref = dict(x.split("=", 1) for x in (os.environ.get("PREFERRED") or DEFAULT_PREF).split())
+    stable = int(os.environ.get("STABLE_SECONDS", "60"))
+    reinit_after = int(os.environ.get("REINIT_AFTER", "120"))
+    failback = os.environ.get("FAILBACK", "on") == "on"
+    auto_reinit = os.environ.get("AUTO_REINIT", "on") == "on"
+    ok_since, bad_since, cooldown = {}, {}, {}
+    print(f"failback={failback} auto_reinit={auto_reinit} ưu tiên={pref} ổn định={stable}s", flush=True)
+    while True:
+        now = time.time()
+        for s in SCOPES:
+            c = cluster(s)
+            if not c:
+                continue
+            members = c.get("members", [])
+            cur = next((m["name"] for m in members if m.get("role") == "leader"), None)
+            if not cur:
+                continue
+            # Bản sao đứng quá lâu -> dựng lại từ máy chính
+            for m in members:
+                if m["name"] == cur or m.get("role") == "leader":
+                    continue
+                if m.get("state") in ("stopped", "start failed", "crashed"):
+                    bad_since.setdefault(m["name"], now)
+                    if auto_reinit and now - bad_since[m["name"]] >= reinit_after and now >= cooldown.get(m["name"], 0):
+                        code, body = http(f"http://{m['name']}:8008/reinitialize", "POST", {"force": True}, timeout=30)
+                        print(f"{time.strftime('%H:%M:%S')} {s}: {m['name']} đứng {int(now - bad_since[m['name']])}s -> dựng lại ({code})", flush=True)
+                        cooldown[m["name"]] = now + 600
+                        bad_since.pop(m["name"], None)
+                else:
+                    bad_since.pop(m["name"], None)
+            # Trả bản chính về máy ưu tiên
+            want = pref.get(s)
+            if not failback or not want or cur == want:
+                ok_since.pop(s, None)
+                continue
+            cand = next((m for m in members if m["name"] == want), None)
+            lag = cand.get("lag") if cand else None
+            healthy = cand and cand.get("state") == "streaming" and isinstance(lag, int) and lag < 1048576
+            if not healthy:
+                ok_since.pop(s, None)
+                continue
+            ok_since.setdefault(s, now)
+            if now - ok_since[s] < stable or now < cooldown.get(s, 0):
+                continue
+            code, body = http(f"http://{cur}:8008/switchover", "POST", {"leader": cur, "candidate": want}, timeout=60)
+            print(f"{time.strftime('%H:%M:%S')} {s}: trả bản chính {cur} -> {want} ({code} {body.strip()[:80]})", flush=True)
+            cooldown[s] = now + (120 if code == 200 else 60)
+            ok_since.pop(s, None)
+        time.sleep(15)
+
+
 def connect(scope):
     key = scope.upper()
     dsn = dict(host=f"{scope}-db", port=5432, user=os.environ[f"PG_{key}_USER"],
@@ -201,6 +259,9 @@ def main(argv):
         return cmd_rebalance("--dry-run" in argv)
     if cmd == "leader":
         print(leader(argv[1]) or "")
+        return 0
+    if cmd == "watch":
+        cmd_watch()
         return 0
     if cmd == "reinit":
         # Dựng lại một BẢN SAO từ máy chính (xóa dữ liệu của riêng bản sao đó). Từ chối nếu node là máy chính.
