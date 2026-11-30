@@ -10,9 +10,9 @@
 
 | Bài toán gốc | Cảnh | Ai làm gì (đúng quyền vai trò) | Lệnh tự động | Kết quả đo (2026-11-30, 2/3 máy) |
 |---|---|---|---|---|
-| **P1.** Nhiều người cùng tải tệp nặng làm hệ thống đơ, lag | Cao điểm cuối tháng | 30 nhân viên Kế toán (mỗi người một máy) cùng tải chứng từ **nội bộ phòng**; cùng lúc nhân viên HR làm việc | `55-kich-ban-nghiep-vu.sh tai-nang` | 30/30 chứng từ, 0 lỗi máy chủ, 1 lần lỗi tạm thời (503) được tải lại cùng khóa, **không tạo trùng**; HR 0 lỗi, p95 227 → 2045 ms (đường Internet giữa các nhà là giới hạn) |
+| **P1.** Nhiều người cùng tải tệp nặng làm hệ thống đơ, lag | Cao điểm cuối tháng | 30 nhân viên Kế toán (mỗi người một máy) cùng tải chứng từ **nội bộ phòng**; cùng lúc nhân viên HR làm việc | `55-kich-ban-nghiep-vu.sh tai-nang` | **5/5 đạt** (2 lượt, bản chính theo phòng): 30/30 chứng từ, 0 lỗi máy chủ, lần tải lỗi tạm thời được tải lại cùng khóa, **không tạo trùng**; HR 0 lỗi, p95 HR 180 → 1498 ms và 125 → 1577 ms. Trước đó, khi mọi bản chính dồn ở máy 3: p95 HR 227 → 2045 ms (không đạt) |
 | **P2.** Lỗi một chỗ kéo sập toàn hệ thống | Máy chủ phòng Kinh doanh sập | HR tạo hồ sơ; Kế toán xin quyền hồ sơ HR, trưởng phòng HR duyệt CHỈ XEM; tìm kiếm; Ban Giám đốc thấy cảnh báo | `55-kich-ban-nghiep-vu.sh phong-sap` | **9/9 đạt**: phòng khác không lỗi; tài liệu Toàn doanh nghiệp của SALES vẫn tìm thấy (nhãn dự phòng), tài liệu nội bộ SALES không lộ; tải tệp SALES báo 503 sau 67 ms; SALES tự phục vụ lại sau 5 s |
-| **P2.** Điểm lỗi đơn lẻ | Mất trọn một máy | Tắt máy giữ bản chính; người dùng vẫn làm việc | `50-demo-su-co.sh may` (làm tay) | Bản chính 4 CSDL chuyển sau 18 s; failback trả về sau 100 s |
+| **P2.** Điểm lỗi đơn lẻ | Mất trọn một máy | Tắt máy giữ bản chính; người dùng vẫn làm việc | `50-demo-su-co.sh may` (làm tay) | Bố trí theo phòng: tắt máy 3 chỉ SALES đổi bản chính. Bố trí `m3` (đo trước): bản chính 4 CSDL chuyển sau 18 s; failback trả về sau 100 s |
 | **P3.** Khó mở rộng | Mở phòng Marketing | Ban Giám đốc quyết định; chạy script thêm phòng | `31-deploy-department.sh MKT "Phòng Marketing"` | Chưa chạy thử trên cụm 3 máy |
 | **P4.** Tìm kiếm hợp nhất | Tìm hồ sơ liên phòng | Nhân viên tìm: thấy tài liệu phòng mình, tài liệu Toàn doanh nghiệp, tài liệu được chia sẻ; **không** thấy tài liệu nội bộ phòng khác (phải xin quyền) | `46-du-lieu-mau.sh` (phần kiểm) | Đạt |
 | **P5.** Đồng bộ phòng ban và trung tâm | Trung tâm sập rồi đồng bộ bù | Ban Giám đốc ban hành thông báo Toàn doanh nghiệp; trung tâm sập: HR vẫn tạo hồ sơ, xin quyền liên phòng báo tạm ngừng | `55-kich-ban-nghiep-vu.sh trung-tam-sap` | **5/5 đạt**: thông báo tới phòng khác sau 0,2–0,5 s; HR tạo 3/3 hồ sơ khi trung tâm sập; xin quyền trả **503 kèm thời gian thử lại** sau 33 ms; trung tâm bật lại thì 3/3 hồ sơ đồng bộ bù sau 0,5 s, không mất sự kiện |
@@ -42,9 +42,11 @@ Trên máy 1, trong thư mục `dms`:
 1. `bash scripts/swarm/45-san-sang-demo.sh`: kiểm tra 3 máy, mạng, etcd, CSDL, kho tệp, cổng vào và đăng nhập; tự sửa service kẹt và cổng `127.0.0.1:8080`. Dòng cuối phải là **SẴN SÀNG DEMO**.
 2. Lần đầu: `bash scripts/swarm/46-du-lieu-mau.sh` để tạo tài liệu mẫu ở 3 phòng (công khai và nội bộ, có tệp PDF để tìm trong nội dung). Chạy lại không tạo trùng.
 
-**Demo lặp lại không cần lệnh:** thành phần `failback` của cụm giữ bản chính mọi CSDL ở máy 3. Tắt máy 3 thì máy khác tự lên thay; bật lại máy 3, khi các bản sao ở đó đã chép bù và ổn định 60 giây, failback tự chuyển bản chính về máy 3 (switchover có kiểm soát, không mất dữ liệu, mỗi CSDL gián đoạn vài giây). Nó cũng tự dựng lại bản sao đứng quá 2 phút sau khi đổi máy chính. Đo ngày 2026-11-30: tắt 4 node CSDL máy 3, cả 4 có bản chính mới sau 18 giây; bật lại, cả 4 về máy 3 sau 100 giây. Muốn giữ nguyên chỗ sau sự cố (dùng thật): `FAILBACK=off`; muốn đưa bản chính về máy khác: `45-san-sang-demo.sh m2`.
+**Bố trí bản chính (chốt ngày 2026-11-30): theo phòng.** Trung tâm và HR ghi ở máy 1, Kế toán ở máy 2, Kinh doanh ở máy 3. Mỗi CSDL vẫn có 3 bản (1 chính, 2 bản sao ở 2 máy còn lại); chỉ đổi máy nhận ghi. Tắt một máy thì chỉ các phòng ghi ở máy đó đổi bản chính, các phòng khác không gián đoạn. Đổi bố trí: `bash scripts/swarm/47-dua-chinh-ve-may.sh phong|m1|m2|m3` (đặt luôn cho failback). Muốn demo "tắt máy 3 thì cả 4 CSDL chuyển": chạy `47-dua-chinh-ve-may.sh m3` trước, xong demo chạy lại `phong`.
 
-**Tắt máy 1 (hoặc bất kỳ máy nào):** cả 3 máy là máy điều khiển cụm Swarm (manager), nên tắt một máy thì 2 máy còn lại vẫn đủ đa số để tự xếp lại container; failback cũng tự chuyển sang máy khác. Mọi máy đều có cổng giao diện `http://127.0.0.1:8080`: khi demo tắt máy 1, chiếu màn hình và thao tác từ trình duyệt của máy 3. Ở ba nơi khác nhau không có địa chỉ ảo chung, nên người dùng đang ở máy bị tắt phải mở giao diện ở máy khác (cửa vào chưa trong suốt; trong LAN có địa chỉ ảo thì trong suốt). Muốn bản chính các CSDL nằm ở máy 1 trước khi tắt máy 1: `bash scripts/swarm/45-san-sang-demo.sh m1`, rồi đặt failback ưu tiên máy 1 (biến `FAILBACK_PREFERRED`), nếu không failback sẽ đưa bản chính về máy 3.
+**Demo lặp lại không cần lệnh:** thành phần `failback` của cụm giữ bản chính mỗi CSDL ở máy ưu tiên của nó. Tắt một máy thì máy khác tự lên thay; bật lại, khi các bản sao ở đó đã chép bù và ổn định 60 giây, failback tự chuyển bản chính về máy ưu tiên (switchover có kiểm soát, không mất dữ liệu, mỗi CSDL gián đoạn vài giây). Nó cũng tự dựng lại bản sao đứng quá 2 phút sau khi đổi máy chính. Đo ngày 2026-11-30 (bố trí `m3`): tắt 4 node CSDL máy 3, cả 4 có bản chính mới sau 18 giây; bật lại, cả 4 về máy 3 sau 100 giây. Muốn giữ nguyên chỗ sau sự cố (dùng thật): `FAILBACK=off`.
+
+**Tắt máy 1 (hoặc bất kỳ máy nào):** cả 3 máy là máy điều khiển cụm Swarm (manager), nên tắt một máy thì 2 máy còn lại vẫn đủ đa số để tự xếp lại container; failback cũng tự chuyển sang máy khác. Mọi máy đều có cổng giao diện `http://127.0.0.1:8080`: khi demo tắt máy 1, chiếu màn hình và thao tác từ trình duyệt của máy 3. Ở ba nơi khác nhau không có địa chỉ ảo chung, nên người dùng đang ở máy bị tắt phải mở giao diện ở máy khác (cửa vào chưa trong suốt; trong LAN có địa chỉ ảo thì trong suốt). Với bố trí theo phòng, tắt máy 1 thì trung tâm và HR đổi bản chính sang máy khác; muốn cả 4 CSDL cùng chuyển thì chạy `45-san-sang-demo.sh m1` trước.
 
 Bảng dưới là các bước chi tiết, dùng khi một mục ở trên không đạt.
 
@@ -56,7 +58,7 @@ Bảng dưới là các bước chi tiết, dùng khi một mục ở trên khô
 | 2 | Mạng giữa các máy đủ nhanh | `tailscale ping <tên máy 2>`, `tailscale ping <tên máy 3>` | Không còn `via DERP`, dưới 150 ms (dựng trạm: `docs/16b`) |
 | 3 | Mọi service đủ bản | `docker service ls` | Cột REPLICAS đều đủ (vd `1/1`, `3/3`). Thiếu thì xem mục 8 |
 | 4 | Kho tệp đã khởi tạo, mỗi phòng có bucket | `bash scripts/swarm/31-deploy-department.sh HR` (rồi ACC, SALES) | Bước 1 in tên bucket, không còn "CHƯA" |
-| 5 | Máy chính CSDL đúng chỗ | `bash scripts/swarm/40-rebalance.sh` | Trung tâm ở máy 1; HR, ACC ở máy 2; SALES ở máy 3 |
+| 5 | Máy chính CSDL đúng chỗ | `bash scripts/swarm/40-rebalance.sh` | Trung tâm và HR ở máy 1; ACC ở máy 2; SALES ở máy 3 |
 | 6 | Có dữ liệu mẫu để tìm kiếm | Đăng nhập từng phòng, tải 3–5 tài liệu (có 1 PDF chứa "dieu khoan thanh toan": `infrastructure/scripts/fixtures/sample.pdf`) | Tìm `hop dong` ra kết quả nhiều phòng |
 | 7 | Sao lưu đã khôi phục thử | `bash scripts/swarm/60-backup.sh` rồi `bash scripts/swarm/61-restore-test.sh` | `Tổng: ... 0 không đạt` |
 | 8 | Chạy thử toàn bộ ca tự động một lần | `bash scripts/swarm/50-demo-su-co.sh tat-ca` | Ghi kết quả vào mục 9; ca nào KHÔNG ĐẠT thì sửa trước buổi demo |
@@ -159,18 +161,18 @@ Khi một máy đang tắt, vẫn chạy được các ca chịu được thiế
 
 ### C1. Tắt hẳn một máy (máy 2)
 
-Máy 2 đang giữ máy chính của HR và ACC (sau `40-rebalance.sh`), nên đây là ca nặng nhất.
+Với bố trí theo phòng, máy 2 giữ máy chính của phòng Kế toán (ACC); HR và trung tâm ở máy 1 không bị gián đoạn ghi. Đây là ca chứng minh "một máy phòng ban mất hẳn, phòng đó tự chuyển sang bản sao, các phòng khác không ảnh hưởng".
 
 1. Người điều khiển chạy `bash scripts/swarm/50-demo-su-co.sh may`. Script in trạng thái cụm mỗi 5 giây.
 2. **Người giữ máy 2 tắt nguồn máy** (hoặc rút mạng).
 3. Trong khoảng 20–40 giây, trên tab **Theo dõi chuyển đổi**:
    - Máy 2 chuyển sang "mất liên lạc".
-   - Máy chính HR, ACC chuyển sang máy 1 hoặc máy 3.
+   - Máy chính ACC chuyển sang máy 1 hoặc máy 3; HR, SALES, trung tâm giữ nguyên.
    - etcd, Kafka, Redis còn 2/3; kho tệp còn 4/6 ổ.
-4. **Người trình bày thao tác ngay trong lúc máy 2 tắt:** đăng nhập `hr_manager`, tạo tài liệu, tải một tệp lên, tìm kiếm, mở tài liệu cũ. Tất cả đều được.
-5. Nói: "Một máy mất hẳn, gồm cả máy chính của hai phòng, mà người dùng vẫn làm việc. Dữ liệu đã ghi trước đó không mất, vì mỗi lần ghi đã có bản sao ở máy khác xác nhận."
+4. **Người trình bày thao tác ngay trong lúc máy 2 tắt:** đăng nhập `acc_manager` (phòng vừa mất máy chính) rồi `hr_manager`, tạo tài liệu, tải một tệp lên, tìm kiếm, mở tài liệu cũ. Tất cả đều được.
+5. Nói: "Một máy mất hẳn, gồm cả máy chính của phòng Kế toán, mà người dùng vẫn làm việc. Dữ liệu đã ghi trước đó không mất, vì mỗi lần ghi đã có bản sao ở máy khác xác nhận."
 6. Bật lại máy 2, mở Ubuntu. Khoảng 1–2 phút sau, các thành phần trên máy 2 tự vào lại làm bản sao và chép bù.
-7. Chạy `bash scripts/swarm/40-rebalance.sh` để đưa máy chính về chỗ cũ (switchover có kiểm soát, không mất dữ liệu). Ctrl+C để dừng theo dõi.
+7. Không cần lệnh: khi các bản sao ở máy 2 ổn định 60 giây, failback tự đưa máy chính ACC về máy 2 (switchover có kiểm soát, không mất dữ liệu). Ctrl+C để dừng theo dõi.
 
 ### C2. Đứt mạng một máy (chống chia đôi dữ liệu)
 

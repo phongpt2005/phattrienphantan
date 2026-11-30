@@ -330,14 +330,14 @@ services:
 
   # Trả bản chính CSDL về máy ưu tiên khi máy đó quay lại và đã chép bù ổn định 60 giây (switchover có kiểm soát),
   # và dựng lại bản sao đứng quá 2 phút sau khi đổi máy chính. FAILBACK=off để giữ nguyên chỗ sau sự cố.
-  # PREFERRED mặc định đặt mọi bản chính ở máy 3 cho demo "tắt máy 3"; bố trí chuẩn: xem DEFAULT_PREF trong cluster_tool.py.
+  # PREFERRED mặc định theo phòng (trung tâm + HR máy 1, ACC máy 2, SALES máy 3). Đổi khi đang chạy: 47-dua-chinh-ve-may.sh.
   failback:
     image: ${REGISTRY}/dms/patroni:16-4.0.6-r2
     entrypoint: ["python3", "/cluster_tool.py", "watch"]
     environment:
       PATRONI_API_PASSWORD: "${INTERNAL_SERVICE_TOKEN}"
       DMS_SCOPES: "central hr acc sales"
-      PREFERRED: "${FAILBACK_PREFERRED:-central=central-pg-3 hr=hr-pg-3 acc=acc-pg-3 sales=sales-pg-3}"
+      PREFERRED: "${FAILBACK_PREFERRED:-central=central-pg-1 hr=hr-pg-1 acc=acc-pg-2 sales=sales-pg-3}"
       FAILBACK: "${FAILBACK:-on}"
       AUTO_REINIT: "on"
     configs: [{ source: cluster_tool, target: /cluster_tool.py }]

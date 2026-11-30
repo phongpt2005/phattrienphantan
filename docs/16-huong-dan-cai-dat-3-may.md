@@ -126,7 +126,7 @@ Các script vận hành khác (chạy trên Máy 1):
 
 | Script | Việc |
 |---|---|
-| `40-rebalance.sh [--dry-run]` | Đưa máy chính của từng CSDL về máy ưu tiên (trung tâm: máy 1; HR, ACC: máy 2; SALES: máy 3). Chạy sau khi một máy quay lại cụm |
+| `40-rebalance.sh [--dry-run]` | Đưa máy chính của từng CSDL về máy ưu tiên (theo phòng: trung tâm và HR máy 1; ACC máy 2; SALES máy 3). `47-dua-chinh-ve-may.sh phong|m1|m2|m3` đổi bố trí và đặt luôn cho failback. Chạy sau khi một máy quay lại cụm |
 | `50-demo-su-co.sh <ca>` | Các ca sự cố có đo RTO, RPO (xem `docs/17-kich-ban-demo-su-co.md`). Cần đủ 3 máy và mạng nối thẳng |
 | `60-backup.sh` | Sao lưu mã hóa CSDL và kho tệp ra thư mục ngoài máy (đặt bằng `BACKUP_DIR`) |
 | `61-restore-test.sh` | Khôi phục thử bản sao lưu mới nhất vào CSDL tạm, so số dòng từng bảng |

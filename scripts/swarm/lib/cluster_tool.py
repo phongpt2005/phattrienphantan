@@ -8,7 +8,7 @@
                              ghi liên tục qua HAProxy của cụm, mỗi lần ghi in 'ack <id> <t>' hoặc 'err <id> <t>';
                              cuối cùng đối chiếu: RTO (giây gián đoạn ghi) và RPO (số dòng đã xác nhận bị mất)
 
-Biến môi trường: DMS_SCOPES="central hr acc sales", PREFERRED="central=central-pg-1 hr=hr-pg-2 ...",
+Biến môi trường: DMS_SCOPES="central hr acc sales", PREFERRED="central=central-pg-1 hr=hr-pg-1 ...",
 mật khẩu CSDL trong PG_<SCOPE>_USER / PG_<SCOPE>_PASSWORD / PG_<SCOPE>_DB (do script gọi truyền vào, không in ra).
 """
 import json
@@ -18,8 +18,9 @@ import time
 import urllib.request
 
 SCOPES = os.environ.get("DMS_SCOPES", "central hr acc sales").split()
-# Máy ưu tiên đặt máy chính: trung tâm ở máy 1; HR, ACC ở máy 2; SALES ở máy 3 (chia tải ghi đều 3 máy).
-DEFAULT_PREF = "central=central-pg-1 hr=hr-pg-2 acc=acc-pg-2 sales=sales-pg-3"
+# Máy ưu tiên đặt máy chính, theo phòng: trung tâm và HR ở máy 1, ACC ở máy 2, SALES ở máy 3.
+# Mỗi phòng ghi trên một máy riêng; 2 bản sao của mỗi phòng vẫn ở 2 máy còn lại.
+DEFAULT_PREF = "central=central-pg-1 hr=hr-pg-1 acc=acc-pg-2 sales=sales-pg-3"
 
 
 def http(url, method="GET", body=None, timeout=3):
