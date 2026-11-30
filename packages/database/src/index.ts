@@ -10,6 +10,13 @@ export function createPrismaClient(databaseUrl: string): PrismaClient {
       },
     },
     log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
+    // Giao dịch phải chờ một bản sao ở máy khác xác nhận (sao chép đồng bộ qua mạng giữa các máy). Mặc định của Prisma
+    // (chờ kết nối 2 s, giao dịch 5 s) quá ngắn khi đường mạng bận: giao dịch đúng vẫn bị hủy và trả 500
+    // (đo ngày 2026-11-30: "timeout 5000 ms, 5664 ms passed" khi 30 người cùng tải tệp).
+    transactionOptions: {
+      maxWait: Number(process.env.DB_TX_MAX_WAIT_MS || 10000),
+      timeout: Number(process.env.DB_TX_TIMEOUT_MS || 20000),
+    },
   });
 }
 

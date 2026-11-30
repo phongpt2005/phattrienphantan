@@ -130,12 +130,23 @@ export const documentApi = {
    */
   uploadDocument: async (dept: string, formData: FormData, idempotencyKey?: string) => {
     const endpoint = `${deptBase(dept)}/documents`;
-    const res = await apiClient.post(
-      endpoint,
-      formData,
-      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined,
-    );
-    return res.data;
+    // Máy chủ đang nhận nhiều tệp (503 UPLOAD_BUSY) hoặc giới hạn tốc độ (429): chờ theo Retry-After rồi tự gửi lại
+    // với CÙNG khóa chống ghi trùng, tối đa 6 lần. Chỉ tự gửi lại khi có khóa (không có khóa thì có thể tạo bản trùng).
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await apiClient.post(
+          endpoint,
+          formData,
+          idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined,
+        );
+        return res.data;
+      } catch (err: any) {
+        const status = err?.response?.status;
+        if (!idempotencyKey || attempt >= 6 || (status !== 503 && status !== 429)) throw err;
+        const wait = Math.min(Number(err.response.headers?.['retry-after']) || 2, 10);
+        await new Promise((r) => setTimeout(r, wait * 1000));
+      }
+    }
   },
 
   updateDocument: async (

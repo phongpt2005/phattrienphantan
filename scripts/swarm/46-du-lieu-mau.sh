@@ -68,9 +68,7 @@ c=$(curl -s -m 30 -o /dev/null -w '%{http_code}' -X POST "$B/api/dept/hr/documen
 
 say "Kiểm hiển thị theo nghiệp vụ (đợi đồng bộ lên trung tâm vài giây)"
 sleep 8
-R=$(search "$ACS" "hop dong")
-echo "$R" | grep -q '"Hop dong lao dong 2026 - mau chuan"' && bad "nhân viên Kế toán thấy hợp đồng NỘI BỘ của HR khi chưa được duyệt" || ok "nhân viên Kế toán KHÔNG thấy hợp đồng nội bộ của HR (phải xin quyền)"
-R=$(search "$ACS" "quy che lam viec")
-echo "$R" | grep -q '"Thong bao quy che lam viec 2026"' && ok "nhân viên Kế toán thấy thông báo Toàn doanh nghiệp của Ban Giám đốc" || bad "nhân viên Kế toán chưa thấy thông báo Toàn doanh nghiệp"
+co_tieu_de "$ACS" "hop dong" "Hop dong lao dong 2026 - mau chuan" && bad "nhân viên Kế toán thấy hợp đồng NỘI BỘ của HR khi chưa được duyệt" || ok "nhân viên Kế toán KHÔNG thấy hợp đồng nội bộ của HR (phải xin quyền)"
+co_tieu_de "$ACS" "quy che lam viec" "Thong bao quy che lam viec 2026" && ok "nhân viên Kế toán thấy thông báo Toàn doanh nghiệp của Ban Giám đốc" || bad "nhân viên Kế toán chưa thấy thông báo Toàn doanh nghiệp"
 say "Tổng: $PASS đạt, $FAIL không đạt"
 [ "$FAIL" -eq 0 ]

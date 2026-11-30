@@ -140,6 +140,7 @@ export class DocumentService {
       throw toRetryableDbError(e);
     }
 
+    let committed = false;
     try {
       // Nếu là Trưởng phòng/Giám đốc tạo thì PUBLISHED ngay; nếu là Nhân viên thì là DRAFT (Chờ phê duyệt ban hành)
       const initialStatus =
@@ -200,9 +201,10 @@ export class DocumentService {
 
         return { doc, version };
       });
+      committed = true;
 
-      // 3. Ghi Audit Log tự động
-      await this.auditService.log({
+      // 3. Ghi Audit Log. Tài liệu ĐÃ được tạo: lỗi ở bước này không được làm hỏng tài liệu (xem auditAfterCommit)
+      await this.auditAfterCommit({
         userId: dto.userId || 1,
         docId: result.doc.docId,
         action: 'CREATE',
@@ -216,11 +218,47 @@ export class DocumentService {
       });
     } catch (error) {
       this.logger.error(`Lỗi tạo tài liệu: ${error.message}`, error.stack);
-      // === COMPENSATING ROLLBACK: Dọn sạch file rác khỏi MinIO S3 ===
-      if (fileRecord && fileRecord.storagePath) {
-        await this.fileService.deletePhysicalFile(fileRecord.storagePath);
-      }
+      if (!committed) await this.cleanupUnusedFile(fileRecord);
       throw toRetryableDbError(error);
+    }
+  }
+
+  /**
+   * Dọn tệp vừa tải lên khi tạo tài liệu/phiên bản thất bại, CHỈ khi chắc chắn tệp chưa gắn vào tài liệu nào.
+   * Lỗi giữa chừng khi mạng bận có thể là "đã ghi xong nhưng mất xác nhận" (kết nối đóng lúc COMMIT): dọn mù sẽ để lại
+   * tài liệu trỏ tới tệp đã xóa (đã gặp ngày 2026-11-30). Nên: hỏi lại máy chính; tệp đã được dùng thì giữ; chưa dùng thì
+   * xóa dòng file_object TRƯỚC (giao dịch còn treo mà có ghi phiên bản trỏ tới tệp này thì khóa ngoại chặn việc xóa),
+   * xóa được dòng rồi mới xóa tệp trong kho. Không hỏi được CSDL thì giữ nguyên: thừa một tệp rác vô hại, mất tệp là mất dữ liệu.
+   */
+  private async cleanupUnusedFile(fileRecord: any): Promise<void> {
+    if (!fileRecord?.fileId) return;
+    try {
+      const used = await this.prisma.documentVersion.count({ where: { fileId: fileRecord.fileId } });
+      if (used > 0) {
+        this.logger.warn(`Tệp ${fileRecord.storagePath} đã gắn vào tài liệu (giao dịch đã ghi dù báo lỗi): giữ nguyên`);
+        return;
+      }
+      await this.prisma.fileObject.delete({ where: { fileId: fileRecord.fileId } });
+    } catch (e) {
+      this.logger.warn(`Chưa xác định được tệp ${fileRecord.storagePath} có được dùng không (${(e as Error).message}): giữ nguyên tệp`);
+      return;
+    }
+    await this.fileService.deletePhysicalFile(fileRecord.storagePath);
+  }
+
+  /** Ghi nhật ký kiểm toán sau khi giao dịch đã ghi: thử lại 3 lần; vẫn lỗi thì báo lỗi rõ, không làm hỏng thao tác đã ghi. */
+  private async auditAfterCommit(entry: Parameters<AuditService['log']>[0]): Promise<void> {
+    for (let i = 1; i <= 3; i++) {
+      try {
+        await this.auditService.log(entry);
+        return;
+      } catch (e) {
+        if (i === 3) {
+          this.logger.error(`THIẾU NHẬT KÝ KIỂM TOÁN cho tài liệu ${entry.docId} (${entry.action}): ${(e as Error).message}`);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 1000 * i));
+      }
     }
   }
 
@@ -401,10 +439,17 @@ export class DocumentService {
     const nextVersionNo = doc.currentVersion + 1;
 
     // 1. Upload file mới lên MinIO
-    const fileRecord = await this.fileService.uploadFile(file);
+    let fileRecord: any;
+    try {
+      fileRecord = await this.fileService.uploadFile(file);
+    } catch (e) {
+      throw toRetryableDbError(e);
+    }
 
-    // 2. Tạo version mới và update currentVersion trên Document
-    const result = await this.prisma.$transaction(async (tx) => {
+    // 2. Tạo version mới và update currentVersion trên Document (lỗi thì dọn tệp nếu chắc chắn chưa được dùng)
+    let result: any;
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
       const version = await tx.documentVersion.create({
         data: {
           docId: doc.docId,
@@ -427,9 +472,14 @@ export class DocumentService {
 
       return { version, updatedDoc };
     });
+    } catch (error) {
+      this.logger.error(`Lỗi tạo phiên bản mới cho tài liệu ${docId}: ${(error as Error).message}`);
+      await this.cleanupUnusedFile(fileRecord);
+      throw toRetryableDbError(error);
+    }
 
-    // 3. Ghi Audit Log
-    await this.auditService.log({
+    // 3. Ghi Audit Log (giao dịch đã ghi: lỗi ở đây không làm hỏng phiên bản đã tạo)
+    await this.auditAfterCommit({
       userId: dto.userId || 1,
       docId,
       action: 'UPDATE',

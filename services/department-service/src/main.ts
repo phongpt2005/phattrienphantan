@@ -5,7 +5,8 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
-import { requireEnv, setupBigIntSerialization } from '@dms/common';
+import { loadMetricsMiddleware, uploadLimiter } from './load-metrics';
+import { MetricsService, requireEnv, setupBigIntSerialization } from '@dms/common';
 
 async function bootstrap() {
   setupBigIntSerialization();
@@ -18,6 +19,10 @@ async function bootstrap() {
 
   const logger = new Logger(`DepartmentService[${deptCode}]`);
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Số đo tải cho bộ tự co giãn, nối sau số đo sẵn có của MetricsModule (chỉ đọc được từ mạng nội bộ)
+  const baseMetrics = app.get(MetricsService, { strict: false });
+  app.use(loadMetricsMiddleware(deptCode, () => baseMetrics.getMetrics()));
+  app.use(uploadLimiter()); // chặn tải lên quá mức trên một bản: 503 + Retry-After, không làm nghẽn cả hệ thống
   app.useBodyParser('json', { limit: '2mb' }); // content-worker gửi văn bản trích từ tệp
 
   app.enableCors();
