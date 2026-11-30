@@ -30,7 +30,7 @@ const CODE_PATTERN = /^[A-Z][A-Z0-9_]{1,19}$/;
 export const RETRY_AFTER_SEC = 5;
 
 /** Lỗi kết nối tới CSDL trung tâm (không phải lỗi dữ liệu). Cùng tiêu chí với Index Projector. */
-function isCentralUnavailable(err: unknown): boolean {
+export function isCentralUnavailable(err: unknown): boolean {
   const e = err as { code?: unknown; message?: unknown };
   const code = String(e?.code ?? '');
   const msg = String(e?.message ?? '');

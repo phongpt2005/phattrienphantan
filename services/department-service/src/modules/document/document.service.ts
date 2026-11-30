@@ -14,7 +14,7 @@ import { sanitizeBigInt } from '@dms/common';
 import { FileService } from '../file/file.service';
 import { AuditService } from '../audit/audit.service';
 import { OutboxService } from '../outbox/outbox.service';
-import { CreateDocumentDto } from '../../dto/create-document.dto';
+import { CreateDocumentDto, SCOPE_EXECUTIVE_ONLY_MESSAGE } from '../../dto/create-document.dto';
 import { UpdateDocumentDto } from '../../dto/update-document.dto';
 import { CreateVersionDto } from '../../dto/create-version.dto';
 import { IdempotencyService, IdempotencyLostError } from './idempotency.service';
@@ -330,6 +330,16 @@ export class DocumentService {
 
     if (!existing) {
       throw new NotFoundException(`Không tìm thấy tài liệu ID: ${docId}`);
+    }
+
+    // Phạm vi Toàn doanh nghiệp / Mật do Ban Giám đốc quyết định: người khác không đặt lên được và không hạ xuống được.
+    if (
+      dto.accessLevel &&
+      dto.accessLevel !== existing.accessLevel &&
+      (dto.accessLevel !== 'DEPARTMENT' || existing.accessLevel !== 'DEPARTMENT') &&
+      user?.role !== 'ADMIN'
+    ) {
+      throw new ForbiddenException(SCOPE_EXECUTIVE_ONLY_MESSAGE);
     }
 
     // NGUYÊN TẮC QUẢN TRỊ NỘI BỘ PHÒNG BAN:

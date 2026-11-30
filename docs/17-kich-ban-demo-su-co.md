@@ -6,6 +6,19 @@
 
 ---
 
+## Bài toán gốc và cảnh chứng minh (theo nghiệp vụ)
+
+| Bài toán gốc | Cảnh | Ai làm gì (đúng quyền vai trò) | Lệnh tự động | Kết quả đo (2026-11-30, 2/3 máy) |
+|---|---|---|---|---|
+| **P1.** Nhiều người cùng tải tệp nặng làm hệ thống đơ, lag | Cao điểm cuối tháng | 30 nhân viên Kế toán (mỗi người một máy) cùng tải chứng từ **nội bộ phòng**; cùng lúc nhân viên HR làm việc | `55-kich-ban-nghiep-vu.sh tai-nang` | 30/30 chứng từ, 0 lỗi máy chủ, 1 lần lỗi tạm thời (503) được tải lại cùng khóa, **không tạo trùng**; HR 0 lỗi, p95 227 → 2045 ms (đường Internet giữa các nhà là giới hạn) |
+| **P2.** Lỗi một chỗ kéo sập toàn hệ thống | Máy chủ phòng Kinh doanh sập | HR tạo hồ sơ; Kế toán xin quyền hồ sơ HR, trưởng phòng HR duyệt CHỈ XEM; tìm kiếm; Ban Giám đốc thấy cảnh báo | `55-kich-ban-nghiep-vu.sh phong-sap` | **9/9 đạt**: phòng khác không lỗi; tài liệu Toàn doanh nghiệp của SALES vẫn tìm thấy (nhãn dự phòng), tài liệu nội bộ SALES không lộ; tải tệp SALES báo 503 sau 67 ms; SALES tự phục vụ lại sau 5 s |
+| **P2.** Điểm lỗi đơn lẻ | Mất trọn một máy | Tắt máy giữ bản chính; người dùng vẫn làm việc | `50-demo-su-co.sh may` (làm tay) | Bản chính 4 CSDL chuyển sau 18 s; failback trả về sau 100 s |
+| **P3.** Khó mở rộng | Mở phòng Marketing | Ban Giám đốc quyết định; chạy script thêm phòng | `31-deploy-department.sh MKT "Phòng Marketing"` | Chưa chạy thử trên cụm 3 máy |
+| **P4.** Tìm kiếm hợp nhất | Tìm hồ sơ liên phòng | Nhân viên tìm: thấy tài liệu phòng mình, tài liệu Toàn doanh nghiệp, tài liệu được chia sẻ; **không** thấy tài liệu nội bộ phòng khác (phải xin quyền) | `46-du-lieu-mau.sh` (phần kiểm) | Đạt |
+| **P5.** Đồng bộ phòng ban và trung tâm | Trung tâm sập rồi đồng bộ bù | Ban Giám đốc ban hành thông báo Toàn doanh nghiệp; trung tâm sập: HR vẫn tạo hồ sơ, xin quyền liên phòng báo tạm ngừng | `55-kich-ban-nghiep-vu.sh trung-tam-sap` | **5/5 đạt**: thông báo tới phòng khác sau 0,2–0,5 s; HR tạo 3/3 hồ sơ khi trung tâm sập; xin quyền trả **503 kèm thời gian thử lại** sau 33 ms; trung tâm bật lại thì 3/3 hồ sơ đồng bộ bù sau 0,5 s, không mất sự kiện |
+
+Quy tắc nghiệp vụ được kiểm trước khi chạy cảnh (`46-du-lieu-mau.sh`): trưởng phòng đặt phạm vi Toàn doanh nghiệp và nhân viên đặt phạm vi Mật đều bị từ chối (403); chỉ Ban Giám đốc tạo tài liệu Toàn doanh nghiệp.
+
 ## 0. Phân vai (3 người)
 
 | Người | Ngồi ở | Việc |

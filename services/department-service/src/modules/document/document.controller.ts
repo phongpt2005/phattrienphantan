@@ -17,15 +17,16 @@ import {
   Headers,
   ConflictException,
   ServiceUnavailableException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { DocumentService } from './document.service';
-import { CreateDocumentDto } from '../../dto/create-document.dto';
+import { CreateDocumentDto, AccessLevel, SCOPE_EXECUTIVE_ONLY_MESSAGE } from '../../dto/create-document.dto';
 import { UpdateDocumentDto } from '../../dto/update-document.dto';
 import { CreateVersionDto } from '../../dto/create-version.dto';
-import { DepartmentGuard, Roles, RolesGuard, AuthenticatedUser } from '@dms/common';
+import { DepartmentGuard, Roles, RolesGuard, AuthenticatedUser, isExecutive } from '@dms/common';
 
 @Controller('documents')
 @UseGuards(AuthGuard('jwt'), DepartmentGuard, RolesGuard)
@@ -43,6 +44,11 @@ export class DocumentController {
   ) {
     const user = req.user as AuthenticatedUser;
     dto.userId = user.userId;
+    // Quy tắc nghiệp vụ (AGENTS.md mục 3): chỉ Ban Giám đốc được tải tài liệu phạm vi Toàn doanh nghiệp hoặc Mật.
+    // Giao diện đã ẩn lựa chọn này, backend vẫn phải chặn vì client có thể gọi thẳng API.
+    if (dto.accessLevel && dto.accessLevel !== AccessLevel.DEPARTMENT && !isExecutive(user)) {
+      throw new ForbiddenException(SCOPE_EXECUTIVE_ONLY_MESSAGE);
+    }
     const ipAddress = req.ip || req.socket.remoteAddress;
     try {
       if (idemKey !== undefined) {

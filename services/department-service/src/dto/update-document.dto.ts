@@ -1,6 +1,6 @@
 import { IsString, IsOptional, IsEnum, IsInt, MaxLength } from 'class-validator';
-import { Type } from 'class-transformer';
-import { AccessLevel } from './create-document.dto';
+import { Type, Transform } from 'class-transformer';
+import { AccessLevel, normalizeAccessLevel } from './create-document.dto';
 
 export enum DocumentStatus {
   DRAFT = 'DRAFT',
@@ -29,6 +29,7 @@ export class UpdateDocumentDto {
   tags?: string;
 
   @IsOptional()
+  @Transform(normalizeAccessLevel)
   @IsEnum(AccessLevel)
   accessLevel?: AccessLevel;
 
