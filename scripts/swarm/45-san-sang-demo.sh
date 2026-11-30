@@ -7,9 +7,20 @@
 #   - cổng 127.0.0.1:8080 cho trình duyệt trên máy 1 (Tailscale chạy trong máy ảo nên trình duyệt không đi được 100.x).
 # Chỉ báo (cần người): máy tắt, mạng đi vòng, etcd mất đa số, CSDL thiếu máy chính.
 # ============================================================
+#   bash scripts/swarm/45-san-sang-demo.sh m3   # thêm: đưa mọi bản chính CSDL về máy 3 trước (để demo tắt máy 3)
 set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 PASS=0; FAIL=0; WARN=0
+if [ -n "${1:-}" ]; then
+  say "0. Đưa bản chính mọi CSDL về máy ${1#m} (để demo tắt máy đó)"
+  bash "$(dirname "$0")/47-dua-chinh-ve-may.sh" "$1" 2>&1 | sed -n '/Cân bằng/,/Sau/p' | grep -vE '^== (Cân bằng|Sau)' | sed 's/^/   /'
+  # Bản sao vừa đổi dòng thời gian có thể đứng lại: đợi, nếu vẫn không streaming thì dựng lại từ máy chính
+  sleep 30
+  for node in $(ctool status | grep -oE '[a-z]+-pg-[123]:sao[^ ]*/(stopped|start failed|starting)' | cut -d: -f1); do
+    note "bản sao $node chưa chạy lại sau khi đổi máy chính: dựng lại"; ctool reinit "$node" | sed 's/^/   /'
+  done
+  for i in $(seq 1 30); do [ "$(ctool status | grep -oE 'sao[^ ]*/streaming' | wc -l)" -ge 8 ] && break; sleep 10; done
+fi
 warn() { printf '   \033[33mCHÚ Ý\033[0m %s\n' "$*"; WARN=$((WARN+1)); }
 
 say "1. Ba máy"

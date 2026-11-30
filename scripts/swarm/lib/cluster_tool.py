@@ -99,13 +99,23 @@ def cmd_rebalance(dry):
             print(f"{s:8} sẽ chuyển {cur} -> {want}")
             continue
         t0 = time.time()
-        code, body = http(f"http://{cur}:8008/switchover", "POST", {"leader": cur, "candidate": want}, timeout=60)
-        ok = code == 200 and leader(s) == want
-        for _ in range(30):
+        # Patroni chỉ cho chuyển tới bản sao đang trong nhóm xác nhận đồng bộ (bảo vệ dữ liệu). Bản sao vừa bắt kịp
+        # có thể chưa được đưa vào nhóm: thử lại vài lần, mỗi lần cách 15 giây.
+        ok, code, body = False, 0, ""
+        for attempt in range(6):
+            code, body = http(f"http://{cur}:8008/switchover", "POST", {"leader": cur, "candidate": want}, timeout=60)
+            for _ in range(30):
+                ok = leader(s) == want
+                if ok or code != 200:
+                    break
+                time.sleep(1)
             if ok:
                 break
-            time.sleep(1)
-            ok = leader(s) == want
+            if code == 503 and ("sync_standbys" in body or "no healthy members" in body):
+                print(f"{s:8} {want} chưa vào nhóm xác nhận đồng bộ, thử lại sau 15 giây (lần {attempt + 1}/6)")
+                time.sleep(15)
+                continue
+            break
         print(f"{s:8} {'OK' if ok else 'LỖI'} chuyển {cur} -> {want} trong {time.time() - t0:.1f}s ({code} {body.strip()[:120]})")
         rc |= 0 if ok else 1
     return rc

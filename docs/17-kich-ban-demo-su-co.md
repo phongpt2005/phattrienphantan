@@ -26,7 +26,7 @@ Tài khoản demo (mật khẩu trong `.env`: `DEMO_STAFF_PASSWORD`, `DEMO_MANAG
 ### Cách nhanh (khuyên dùng)
 
 Trên máy 1, trong thư mục `dms`:
-1. `bash scripts/swarm/45-san-sang-demo.sh`: kiểm tra 3 máy, mạng, etcd, CSDL, kho tệp, cổng vào và đăng nhập; tự sửa service kẹt và cổng `127.0.0.1:8080`. Dòng cuối phải là **SẴN SÀNG DEMO**.
+1. `bash scripts/swarm/45-san-sang-demo.sh m3`: đưa bản chính của mọi CSDL về máy 3 (để demo "tắt máy 3, máy khác lên thay"; sau mỗi lượt demo bản chính đã ở máy khác và hệ thống cố ý không tự chuyển ngược, nên trước mỗi lượt chạy lại lệnh này), rồi kiểm tra 3 máy, mạng, etcd, CSDL, kho tệp, cổng vào và đăng nhập; tự sửa service kẹt và cổng `127.0.0.1:8080`. Dòng cuối phải là **SẴN SÀNG DEMO**.
 2. Lần đầu: `bash scripts/swarm/46-du-lieu-mau.sh` để tạo tài liệu mẫu ở 3 phòng (công khai và nội bộ, có tệp PDF để tìm trong nội dung). Chạy lại không tạo trùng.
 
 Bảng dưới là các bước chi tiết, dùng khi một mục ở trên không đạt.
