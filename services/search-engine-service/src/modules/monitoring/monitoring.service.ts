@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Pool } from 'pg';
+import { DeptClusterList } from '../cluster/dept-clusters';
 import { ProjectorService } from '../projector/projector.service';
 import { RedisCacheService } from '../cache/redis-cache.service';
 import { SnapshotService } from '../snapshot/snapshot.service';
@@ -60,7 +61,10 @@ export class MonitoringService {
     private readonly projector: ProjectorService,
     private readonly cache: RedisCacheService,
     private readonly snapshots: SnapshotService,
-  ) {}
+  ) {
+    this.deptClusters = new DeptClusterList(this.pool, this.patroniClusters);
+  }
+  private readonly deptClusters: DeptClusterList;
 
   // ---------------------------------------------------------------- nguồn ngoài
   private async prom(expr: string): Promise<PromSample[] | null> {
@@ -127,7 +131,7 @@ export class MonitoringService {
   /** Trạng thái từng cụm Patroni, đọc GET /patroni của từng node (không cần xác thực). */
   private async patroni(): Promise<Array<{ key: string; name: string; group: string; status: ComponentStatus; detail: string }>> {
     return Promise.all(
-      this.patroniClusters.map(async (c) => {
+      (await this.deptClusters.list()).map(async (c) => {
         const nodes = await Promise.all(
           c.members.map(async (m) => {
             try {

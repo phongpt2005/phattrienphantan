@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard, Roles, RolesGuard } from '@dms/common';
 import { ExecutiveService } from './executive.service';
 import { MonitoringService } from '../monitoring/monitoring.service';
@@ -28,6 +28,12 @@ export class ExecutiveController {
   async getAuditStream(@Query('limit') limit?: number) {
     const parsedLimit = limit ? Number(limit) : 20;
     return this.executiveService.getAuditStream(parsedLimit);
+  }
+
+  /** Kho tài liệu của một phòng theo CSDL trung tâm (dữ liệu đã đồng bộ), không đọc máy chủ của phòng. */
+  @Get('departments/:code/documents')
+  async getDepartmentDocuments(@Param('code') code: string, @Query('limit') limit?: number) {
+    return this.executiveService.getDepartmentDocuments(code, limit ? Number(limit) : 200);
   }
 
   @Get('analytics')

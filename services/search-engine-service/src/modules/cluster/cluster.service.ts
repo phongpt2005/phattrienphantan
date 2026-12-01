@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { promises as dns } from 'dns';
 import { Pool } from 'pg';
+import { DeptClusterList } from './dept-clusters';
 import Redis from 'ioredis';
 import { Admin, Kafka, logLevel } from 'kafkajs';
 
@@ -98,7 +99,10 @@ export class ClusterService implements OnModuleInit, OnModuleDestroy {
   private snapshot: { generatedAt: string; machines: any[]; components: ComponentView[] } | null = null;
   private seq = 0;
 
-  constructor(private readonly pool: Pool) {}
+  private readonly deptClusters: DeptClusterList;
+  constructor(private readonly pool: Pool) {
+    this.deptClusters = new DeptClusterList(this.pool, this.patroniClusters);
+  }
 
   onModuleInit() {
     if (process.env.CLUSTER_MONITOR === 'off') return;
@@ -160,7 +164,12 @@ export class ClusterService implements OnModuleInit, OnModuleDestroy {
 
   private machineOf(name: string): string {
     const host = name.split(':')[0];
-    return this.placement.get(host) ?? this.placement.get(name) ?? this.machines[0].id;
+    const known = this.placement.get(host) ?? this.placement.get(name);
+    if (known) return known;
+    // Thành phần của phòng thêm sau (không có trong CLUSTER_PLACEMENT): theo quy ước tên <x>-N đặt ở máy N
+    const n = host.match(/-(\d)$/)?.[1];
+    const byName = n ? this.machines.find((m) => m.id === `m${n}`)?.id : undefined;
+    return byName ?? this.machines[0].id;
   }
 
   // ---------------------------------------------------------------- đọc từng thành phần
@@ -186,7 +195,7 @@ export class ClusterService implements OnModuleInit, OnModuleDestroy {
 
   private async patroni(): Promise<ComponentView[]> {
     return Promise.all(
-      this.patroniClusters.map(async (c) => {
+      (await this.deptClusters.list()).map(async (c) => {
         const members: Member[] = await Promise.all(
           c.members.map(async (m) => {
             const name = m.split(':')[0];

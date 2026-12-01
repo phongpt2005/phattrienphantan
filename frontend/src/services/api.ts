@@ -11,6 +11,7 @@ import {
   SearchResponse,
   SystemHealth,
   ClusterMap,
+  CentralDeptDocuments,
 } from '../types';
 
 const API_BASE = ''; // Relative via Gateway port 8000
@@ -308,6 +309,12 @@ export const searchApi = {
   },
 
   /** Bản đồ cụm: máy, ai đang giữ vai trò chính, diễn biến chuyển đổi và phục hồi. */
+  /** Kho tài liệu của một phòng THEO CSDL TRUNG TÂM (dữ liệu đã đồng bộ), chỉ Ban Giám đốc. Trung tâm sập: 503. */
+  getCentralDeptDocuments: async (code: string, limit = 200): Promise<CentralDeptDocuments> => {
+    const res = await apiClient.get(`/api/search/executive/departments/${code.toLowerCase()}/documents`, { params: { limit } });
+    return res.data;
+  },
+
   getClusterMap: async (): Promise<ClusterMap> => {
     const res = await apiClient.get('/api/search/executive/cluster');
     return res.data;

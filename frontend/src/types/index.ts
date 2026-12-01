@@ -360,3 +360,24 @@ export interface SystemHealth {
   sources: { prometheus: boolean; kafkaConnect: boolean };
   window: { hours: number; buckets: number; historyDays: number };
 }
+
+/** Kho tài liệu của một phòng theo CSDL trung tâm (màn Ban Giám đốc), xem GET /api/search/executive/departments/:mã/documents */
+export interface CentralDeptDocuments {
+  source: 'central';
+  department: { code: string; name: string };
+  summary: { total: number; published: number; drafts: number; lastSyncedAt: string | null };
+  documents: Array<{
+    central_doc_id: string | number;
+    source_doc_id: string | number;
+    title: string;
+    access_level: string;
+    status: string;
+    owner_name: string | null;
+    file_name: string | null;
+    mime_type: string | null;
+    version_no: number | null;
+    created_at: string | null;
+    synced_at: string;
+  }>;
+  readAt: string;
+}

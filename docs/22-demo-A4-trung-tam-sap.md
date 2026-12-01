@@ -90,3 +90,18 @@ Lệnh tự làm: Ban Giám đốc ban hành một thông báo và đo thời gi
 | Giám sát hệ thống chỉ hiện một phòng hoặc trống ngay sau khi bật trung tâm | Trung tâm vừa lên, chưa đọc xong: bấm Làm mới sau 10–20 giây |
 | Cột Tài liệu chưa tăng sau 1 phút | Chờ thêm 2 phút: nếu đường đồng bộ của phòng bị kẹt, bộ canh connector tự sửa và phát lại tài liệu (xem `docs/19` mục 5). Có thể kiểm bằng phương án tự động ở mục 5 |
 | Giao diện báo "Phiên đăng nhập đã hết hạn" | Đăng nhập lại (phiên có hạn 8 giờ) |
+
+## Phụ lục: cho người xem thấy hai vai trò thấy khác nhau rồi hội tụ (thêm ngày 2026-12-01)
+
+Ban Giám đốc có ô **"Kho đang xem"** ở đầu Kho hồ sơ:
+- **Phòng HR (trực tiếp máy chủ phòng):** đọc thẳng máy chủ của phòng, như nhân viên phòng.
+- **Phòng … theo trung tâm:** đọc CSDL trung tâm, tức dữ liệu đã đồng bộ.
+
+Cách dùng trong A4:
+1. Trước khi tắt trung tâm: cửa sổ ẩn danh đăng nhập **Nhân viên Phòng Nhân sự** (Kho hồ sơ); cửa sổ Ban Giám đốc chọn **"Phòng Nhân sự (HR) theo trung tâm"**. Hai bên cùng số tài liệu.
+2. Trung tâm tắt, trưởng phòng hoặc nhân viên HR tạo hồ sơ mới: **nhân viên HR thấy ngay**; màn Ban Giám đốc hiện dải vàng **"CSDL trung tâm tạm ngừng từ …"** và giữ số cũ.
+3. Trung tâm bật lại: trong vài giây màn Ban Giám đốc **tự có hồ sơ mới** (tự đọc lại mỗi 5 giây), số tài liệu hai bên bằng nhau.
+
+Câu nói: "Phòng tự trị nên vẫn làm việc; trung tâm chỉ thấy khi đã đồng bộ. Trung tâm sống lại thì tự đồng bộ bù, hai bên hội tụ, không mất gì."
+
+Đo ngày 2026-12-01: trước sự cố 17 = 17; trung tâm tắt thì màn Ban Giám đốc trả "tạm ngừng" trong khi nhân viên HR thấy hồ sơ mới; bật lại thì màn Ban Giám đốc có hồ sơ mới sau 5 giây.

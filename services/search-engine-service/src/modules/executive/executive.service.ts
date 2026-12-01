@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Pool } from 'pg';
 
 @Injectable()
@@ -149,5 +149,56 @@ export class ExecutiveService {
       fileTypeDistribution: fileTypes.rows,
       activeSharedDocuments: topShared.rows,
     };
+  }
+
+  /**
+   * Kho tài liệu của một phòng THEO TRUNG TÂM (bảng chỉ mục search_document), cho Ban Giám đốc xem phòng bất kỳ.
+   * Cố ý KHÔNG đọc máy chủ của phòng: đây là dữ liệu đã đồng bộ lên trung tâm. Trung tâm sập thì báo 503 rõ ràng (giao
+   * diện giữ lần đọc gần nhất), khác với màn của nhân viên phòng (đọc thẳng máy chủ phòng nên vẫn thấy tài liệu mới);
+   * trung tâm bật lại thì đồng bộ bù và màn này tự bắt kịp. Đây là điều A4 cho người xem thấy.
+   */
+  async getDepartmentDocuments(code: string, limit = 200) {
+    const dept = String(code || '').toUpperCase();
+    if (!/^[A-Z][A-Z0-9_]{0,19}$/.test(dept)) throw new BadRequestException('Mã phòng không hợp lệ');
+    const n = Math.min(Math.max(Number(limit) || 200, 1), 500);
+    try {
+      const head = await this.pool.query(
+        `SELECT d.dept_code, d.dept_name,
+                COUNT(s.central_doc_id) FILTER (WHERE s.status <> 'DELETED')::int AS total,
+                COUNT(s.central_doc_id) FILTER (WHERE s.status = 'PUBLISHED')::int AS published,
+                COUNT(s.central_doc_id) FILTER (WHERE s.status = 'DRAFT')::int AS drafts,
+                MAX(s.synced_at) AS last_synced_at
+           FROM department d LEFT JOIN search_document s ON s.department_id = d.department_id
+          WHERE d.dept_code = $1
+          GROUP BY d.department_id`,
+        [dept],
+      );
+      if (!head.rows.length) throw new NotFoundException(`Không có phòng ${dept}`);
+      const rows = await this.pool.query(
+        `SELECT s.central_doc_id, s.source_doc_id, s.title, s.access_level, s.status, s.owner_name, s.file_name,
+                s.mime_type, s.version_no, s.created_at, s.synced_at
+           FROM search_document s JOIN department d ON d.department_id = s.department_id
+          WHERE d.dept_code = $1 AND s.status <> 'DELETED'
+          ORDER BY s.created_at DESC NULLS LAST, s.central_doc_id DESC
+          LIMIT $2`,
+        [dept, n],
+      );
+      const h = head.rows[0];
+      return {
+        source: 'central',
+        department: { code: h.dept_code, name: h.dept_name },
+        summary: { total: h.total, published: h.published, drafts: h.drafts, lastSyncedAt: h.last_synced_at },
+        documents: rows.rows,
+        readAt: new Date().toISOString(),
+      };
+    } catch (err: any) {
+      if (err instanceof NotFoundException || err instanceof BadRequestException) throw err;
+      this.logger.warn(`Kho phòng ${dept} theo trung tâm: ${err?.message ?? err}`);
+      throw new ServiceUnavailableException({
+        statusCode: 503,
+        errorCode: 'CENTRAL_UNAVAILABLE',
+        message: 'CSDL trung tâm tạm ngừng: chưa đọc được dữ liệu đã đồng bộ của phòng. Nhân viên các phòng vẫn làm việc trên máy chủ của phòng; trung tâm chạy lại thì số liệu ở đây tự bắt kịp.',
+      });
+    }
   }
 }

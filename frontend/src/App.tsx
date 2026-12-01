@@ -8,6 +8,7 @@ import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { CommandMenu } from './components/CommandMenu';
 import { WorkspaceTab } from './components/WorkspaceTab';
+import { ExecutiveWorkspace } from './components/ExecutiveWorkspace';
 import { SearchTab } from './components/SearchTab';
 import { ApprovalTab } from './components/ApprovalTab';
 import { ExecutiveTab } from './components/ExecutiveTab';
@@ -79,7 +80,7 @@ const AppContent: React.FC = () => {
 
         <main key={currentTab} className="flex-1 min-h-0 flex flex-col">
           {currentTab === 'workspace' ? (
-            <WorkspaceTab />
+            isExecutive ? <ExecutiveWorkspace /> : <WorkspaceTab />
           ) : (
             <div className="flex-1 min-h-0 overflow-y-auto">
               <div className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 py-6">

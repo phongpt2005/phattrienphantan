@@ -110,6 +110,7 @@ x-search-env: &search-env
   PROMETHEUS_URL: http://prometheus:9090
   DEBEZIUM_URL: http://debezium-1:8083,http://debezium-2:8083,http://debezium-3:8083
   PATRONI_CLUSTERS: ${CLUSTER_PATRONI}
+  PATRONI_AUTO_DEPTS: "true"   # phòng thêm sau tự có mặt ở màn Giám sát và Theo dõi chuyển đổi
   ETCD_ENDPOINTS: etcd-1:2379,etcd-2:2379,etcd-3:2379
   # Bản đồ cụm (trang Theo dõi chuyển đổi): máy, vị trí từng thành viên, các bản dịch vụ, địa chỉ ảo LAN
   CLUSTER_MACHINES: ${CLUSTER_MACHINES}
