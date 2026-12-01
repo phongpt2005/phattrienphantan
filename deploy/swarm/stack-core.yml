@@ -353,33 +353,12 @@ services:
     networks: [hostnet]
     deploy: { mode: global, restart_policy: *restart, resources: { limits: { memory: 16M } } }
 
-  # Tự khởi động lại task Debezium bị FAILED hoặc treo sau đứt mạng (như bản một máy, hỏi lần lượt 3 worker)
+  # Canh connector CDC: khởi động lại task FAILED hoặc treo; sửa slot hỏng sau khi đổi máy chính (xem tệp kịch bản)
   connector-watchdog:
     image: quay.io/debezium/connect:2.7
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        while true; do
-          H=""; for w in debezium-1 debezium-2 debezium-3; do curl -s -m 3 -o /dev/null http://$$w:8083/ && { H=$$w; break; }; done
-          if [ -n "$$H" ]; then
-            for c in $$(curl -s -m 5 http://$$H:8083/connectors | tr -d '[]"' | tr ',' ' '); do
-              if curl -s -m 5 http://$$H:8083/connectors/$$c/status | grep -q FAILED; then
-                echo "$$(date -u +%H:%M:%S) restart $$c (task FAILED) qua $$H"
-                curl -s -m 5 -X POST "http://$$H:8083/connectors/$$c/restart?includeTasks=true&onlyFailed=true" > /dev/null
-                continue
-              fi
-              sa=$$(curl -s -m 3 http://dept-$${c#outbox-}:3000/sync/status | grep -o '"slotActive":[a-z]*' | cut -d: -f2)
-              if [ "$$sa" = false ]; then
-                n=$$(( $$(cat /tmp/inactive_$$c 2>/dev/null || echo 0) + 1 )); echo $$n > /tmp/inactive_$$c
-                if [ $$n -ge 3 ]; then
-                  echo "$$(date -u +%H:%M:%S) restart task $$c (slot không có ai đọc) qua $$H"
-                  curl -s -m 5 -X POST "http://$$H:8083/connectors/$$c/tasks/0/restart" > /dev/null; echo 0 > /tmp/inactive_$$c
-                fi
-              else echo 0 > /tmp/inactive_$$c; fi
-            done
-          fi
-          sleep 10
-        done
+    entrypoint: ["/bin/sh", "/connector-watchdog.sh"]
+    environment: { INTERNAL_SERVICE_TOKEN: "${INTERNAL_SERVICE_TOKEN}" }
+    configs: [{ source: connector_watchdog, target: /connector-watchdog.sh }]
     networks: [dms-net]
     deploy: { restart_policy: *restart, resources: { limits: { memory: 64M } } }
 
@@ -544,6 +523,7 @@ configs:
   haproxy_patroni3:     { name: "haproxy_patroni3_${CFG_VER}",     file: ../../infrastructure/haproxy/patroni-3.cfg }
   haproxy_objstore:     { name: "haproxy_objstore_${CFG_VER}",     file: ../../infrastructure/haproxy/objstore.cfg }
   cluster_tool:         { name: "cluster_tool_${CFG_VER}",         file: ../../scripts/swarm/lib/cluster_tool.py }
+  connector_watchdog:   { name: "connector_watchdog_${CFG_VER}",   file: ../../scripts/swarm/lib/connector-watchdog.sh }
   redis_start:          { name: "redis_start_${CFG_VER}",          file: ../../infrastructure/redis/start-redis-swarm.sh }
   sentinel_start:       { name: "sentinel_start_${CFG_VER}",       file: ../../infrastructure/redis/start-sentinel-swarm.sh }
   hr_edge_conf:         { name: "hr_edge_conf_${CFG_VER}",         file: ../../infrastructure/site/hr-edge.conf }

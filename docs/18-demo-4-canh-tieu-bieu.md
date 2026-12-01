@@ -79,6 +79,8 @@ Phòng Marketing đã được thêm vào cụm trước buổi demo bằng mộ
 
 ## Cảnh 1. Tắt hẳn một máy, mọi người vẫn làm việc (khoảng 8 phút, cao trào)
 
+> **Hướng dẫn đầy đủ, cập nhật sau lần chạy thật ngày 2026-12-01: `docs/19-demo-A1-tat-mot-may.md`.** Phần dưới đây là bản tóm tắt cũ.
+
 **Nói mở đầu:** "Hệ thống chạy trên 3 máy ở 3 nơi. Mỗi phòng ghi chính trên một máy và có bản sao ở hai máy kia. Giờ chúng tôi tắt hẳn máy 3, nơi phòng Kinh doanh đang ghi."
 
 **Điều kiện:** cả 3 máy đang bật và đã "SẴN SÀNG DEMO"; Theo dõi chuyển đổi đang báo bình thường, đủ thành viên ở cả 3 máy. Không tắt máy 1 (máy chiếu). Máy 2-1 chạy máy ảo trên một máy yếu và từng chập chờn vài phút rồi tự hồi: nếu nó chập chờn ngay trước cảnh này, chờ màn hình báo bình thường trở lại rồi mới tắt máy 3.

@@ -39,6 +39,12 @@ writer_start() { docker rm -f dms-demo-writer >/dev/null 2>&1
     -e PG_ACC_USER -e PG_ACC_PASSWORD -e PG_ACC_DB -e PG_SALES_USER -e PG_SALES_PASSWORD -e PG_SALES_DB \
     --entrypoint python3 "$TOOL_IMG" /dms-lib/cluster_tool.py writer --scope "$1" --seconds "$2" >/dev/null
   note "đang ghi liên tục vào CSDL $1 (${2}s), mỗi lần ghi là một giao dịch đã commit"; }
+# In mỗi 2 giây số lần ghi đã được xác nhận và số lần lỗi, để người xem thấy lúc ghi bị gián đoạn rồi chạy lại
+writer_ticker() { local t0 a e pa=0 L; t0=$(date +%s)
+  while docker inspect -f '{{.State.Running}}' dms-demo-writer 2>/dev/null | grep -q true; do
+    sleep 2; L=$(docker logs dms-demo-writer 2>&1); a=$(echo "$L" | grep -c '^ack'); e=$(echo "$L" | grep -c '^err')
+    printf '   giây %3d: đã ghi xong %3d lần (+%d), lỗi %d%s\n' $(( $(date +%s)-t0 )) "$a" $(( a-pa )) "$e" "$([ $(( a-pa )) -eq 0 ] && echo '   <- đang chờ máy chính mới')"
+    pa=$a; done; }
 writer_wait() { docker wait dms-demo-writer >/dev/null 2>&1; docker logs dms-demo-writer 2>&1 | grep '^KẾT QUẢ' | tail -1; docker rm -f dms-demo-writer >/dev/null 2>&1; }
 # Chờ tới khi tiến trình ghi đã có lỗi rồi ghi được trở lại (tối đa $1 giây)
 writer_recovered() { local t0=$(date +%s); while [ $(( $(date +%s)-t0 )) -lt "$1" ]; do
@@ -56,11 +62,14 @@ ca_csdl() { # $1 = scope (central | hr | acc | sales), $2 = tiền tố stack
   need_spare || return 0
   ctool status | grep "^$scope "
   L=$(ctool leader "$scope"); [ -n "$L" ] || { bad "cụm $scope không có máy chính lúc bắt đầu"; return; }
-  writer_start "$scope" 75; sleep 10
+  writer_start "$scope" 75
+  writer_ticker & local tick=$!
+  sleep 10
   kill_svc "${stack}_$L"
   writer_recovered 60 && note "ghi lại được lúc $(date +%T)" || note "chưa ghi lại được sau 60 giây"
   L2=$(ctool leader "$scope"); [ -n "$L2" ] && [ "$L2" != "$L" ] && ok "máy chính mới: $L2 (cũ: $L)" || bad "không có máy chính mới (đang: '${L2}')"
-  judge_writer "$(writer_wait)"
+  local r; r=$(writer_wait); kill $tick 2>/dev/null; wait $tick 2>/dev/null
+  judge_writer "$r"
   revive "${stack}_$L"; note "chờ $L quay lại làm bản sao (pg_rewind nếu cần)..."
   local t0=$(date +%s); while [ $(( $(date +%s)-t0 )) -lt 120 ]; do ctool status | grep "^$scope " | grep -q "$L:sao[^ ]*/streaming" && break; sleep 3; done
   ctool status | grep "^$scope " | grep -q "$L:sao[^ ]*/streaming" && ok "$L quay lại làm bản sao, đang streaming (không có hai máy chính)" || bad "$L chưa quay lại làm bản sao sau 120 giây"

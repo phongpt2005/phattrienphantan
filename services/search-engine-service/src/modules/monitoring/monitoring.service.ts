@@ -308,6 +308,17 @@ export class MonitoringService {
     // CSDL trung tâm không đọc được thì vẫn trả lời (từ bản chụp danh bạ), để trang giám sát đúng lúc cần nhất vẫn hoạt động
     const probe = await this.timed(() => this.pool.query('SELECT 1'));
     if (!probe.ok) return this.degradedHealth(now);
+    // Phép thử vừa qua nhưng trung tâm sập ngay sau đó (đúng lúc demo tắt trung tâm): các truy vấn tiếp theo lỗi.
+    // Trước đây lỗi đó làm cả API trả 500 và trang báo "Mất kết nối tới dịch vụ giám sát"; nay chuyển sang nhánh dự phòng.
+    try {
+      return await this.fullHealth(now);
+    } catch (err: any) {
+      this.logger.warn(`Giám sát: CSDL trung tâm lỗi giữa chừng (${err?.message ?? err}), trả số liệu dự phòng`);
+      return this.degradedHealth(now);
+    }
+  }
+
+  private async fullHealth(now: number) {
 
     const [depts, eventsRes, pipeline, dbPing, redisOk, promUpSearch, promUpWorker, promParts, promP95, promFallback, promNodeUp, promContentDlq, alerts, connectors] =
       await Promise.all([

@@ -75,6 +75,34 @@ export class InternalController {
     return { replayed: count };
   }
 
+  /**
+   * Sửa slot CDC hỏng sau khi đổi máy chính (sổ tay sự cố: "requested WAL segment ... has already been removed").
+   * Bản chép slot trên máy mới lên làm chính trỏ vào đoạn WAL không còn: Debezium không đọc tiếp được, khởi động lại
+   * bao nhiêu lần cũng vậy. Cách sửa: bỏ slot (CHỈ khi không ai đang đọc) để Patroni tạo lại slot cố định ở vị trí hiện
+   * tại, rồi người gọi khởi động lại task và gọi /internal/resync để phát lại tài liệu (bù phần sự kiện bị lỡ; bên nhận
+   * bỏ qua bản cũ hơn theo source_version nên phát lại không làm sai chỉ mục). Watchdog connector gọi khi thấy lỗi trên.
+   */
+  @Post('cdc/repair')
+  async repairSlot() {
+    const slots = await this.prisma.$queryRaw<Array<{ slot_name: string; active: boolean }>>`
+      SELECT slot_name, active FROM pg_replication_slots WHERE slot_type = 'logical' AND slot_name LIKE 'dbz%outbox'`;
+    if (!slots.length) return { repaired: false, reason: 'không có slot CDC (Patroni đang tạo lại)' };
+    const s = slots[0];
+    if (s.active) return { repaired: false, reason: `slot ${s.slot_name} đang được đọc: không đụng tới` };
+    await this.prisma.$executeRawUnsafe(`SELECT pg_drop_replication_slot($1)`, s.slot_name);
+    // Patroni tạo lại slot cố định trong vài vòng lặp (loop_wait 5 s)
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 2500));
+      const again = await this.prisma.$queryRaw<Array<{ n: number }>>`
+        SELECT COUNT(*)::int AS n FROM pg_replication_slots WHERE slot_name = ${s.slot_name}`;
+      if (again[0]?.n) {
+        this.logger.warn(`Đã sửa slot CDC ${s.slot_name}: bỏ bản hỏng, Patroni đã tạo lại`);
+        return { repaired: true, slot: s.slot_name, recreatedAfterMs: (i + 1) * 2500 };
+      }
+    }
+    return { repaired: true, slot: s.slot_name, recreated: false, reason: 'Patroni chưa tạo lại slot sau 30 s' };
+  }
+
   /** Dấu vân tay tập tài liệu để đối soát với Central Index (N3). Không trả nội dung tài liệu. */
   @Get('digest')
   async digest() {

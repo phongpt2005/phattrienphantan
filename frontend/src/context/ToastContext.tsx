@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo, ReactNode } from 'react';
 import { CheckCircle2, AlertTriangle, XCircle, Info, X } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -11,8 +11,12 @@ export interface ToastItem {
   duration?: number;
 }
 
+/**
+ * Chỉ gồm các hàm báo, và các hàm này KHÔNG đổi giữa các lần vẽ. Trước đây giá trị là đối tượng mới mỗi lần vẽ và chứa cả
+ * danh sách toast: hiện một toast lỗi làm đổi giá trị, hook nào phụ thuộc `toast` (vd hàm tải của Trung tâm phê duyệt)
+ * chạy lại, lại lỗi, lại hiện toast: vòng gọi API khoảng 7 lần mỗi giây (gặp ngày 2026-12-01).
+ */
 interface ToastContextValue {
-  toasts: ToastItem[];
   addToast: (type: ToastType, message: string, title?: string, duration?: number) => void;
   removeToast: (id: string) => void;
   success: (message: string, title?: string) => void;
@@ -55,9 +59,10 @@ export const ToastProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const error = useCallback((message: string, title?: string) => addToast('error', message, title || 'Lỗi thao tác'), [addToast]);
   const warning = useCallback((message: string, title?: string) => addToast('warning', message, title || 'Cảnh báo'), [addToast]);
   const info = useCallback((message: string, title?: string) => addToast('info', message, title || 'Thông báo hệ thống'), [addToast]);
+  const api = useMemo(() => ({ addToast, removeToast, success, error, warning, info }), [addToast, removeToast, success, error, warning, info]);
 
   return (
-    <ToastContext.Provider value={{ toasts, addToast, removeToast, success, error, warning, info }}>
+    <ToastContext.Provider value={api}>
       {children}
       {/* Vùng hiện thông báo nhanh: góc dưới bên phải, không chặn thao tác phía sau */}
       <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 w-full max-w-sm pointer-events-none">

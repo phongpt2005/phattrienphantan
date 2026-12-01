@@ -185,6 +185,11 @@ export const ClusterTab: React.FC = () => {
             <span className={`w-2 h-2 rounded-full ${auto ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
             {auto ? `Tự cập nhật mỗi ${data?.pollSeconds ?? 3} giây` : 'Đã tạm dừng cập nhật'}
             {data?.generatedAt && <span className="font-mono">· {fmtTime(data.generatedAt)}</span>}
+            {data?.stale && (
+              <Pill tone="warning" title="Bản dịch vụ trả lời lần này chưa đọc lại được trạng thái cụm; số liệu có thể không còn đúng">
+                Dữ liệu cũ {data.ageSeconds} giây, đang đọc lại
+              </Pill>
+            )}
           </>
         }
         actions={

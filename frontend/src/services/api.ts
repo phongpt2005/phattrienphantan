@@ -22,16 +22,32 @@ export const apiClient = axios.create({
   baseURL: API_BASE,
 });
 
-// Tự động đính kèm Token cho MỌI request
+// Token của PHIÊN TRONG TAB NÀY (giữ trong bộ nhớ của tab, đặt bởi setAuthToken khi đăng nhập hoặc khôi phục phiên).
+// Trước đây mọi yêu cầu đọc token từ localStorage, mà localStorage dùng chung cho mọi tab: đăng nhập tài khoản khác ở
+// tab thứ hai thì tab thứ nhất gửi nhầm token đó (vd màn Giám sát của Ban Giám đốc gửi token trưởng phòng) và nhận
+// "Forbidden resource" (gặp khi demo ngày 2026-12-01). localStorage chỉ còn dùng để khôi phục phiên khi tải lại trang.
+let tabToken: string | null = null;
 apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem('dms_token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
+  if (tabToken) config.headers.Authorization = `Bearer ${tabToken}`;
   return config;
 });
 
+/** Sự kiện phát ra khi máy chủ trả 401 cho một yêu cầu có kèm token: AuthContext đưa người dùng về trang đăng nhập. */
+export const SESSION_EXPIRED_EVENT = 'dms:session-expired';
+apiClient.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    const url: string = err?.config?.url ?? '';
+    const hadToken = !!err?.config?.headers?.Authorization;
+    if (err?.response?.status === 401 && hadToken && !/\/auth\/login$/.test(url)) {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
+    return Promise.reject(err);
+  },
+);
+
 export const setAuthToken = (token: string | null) => {
+  tabToken = token;
   if (token) {
     localStorage.setItem('dms_token', token);
     apiClient.defaults.headers.common['Authorization'] = `Bearer ${token}`;

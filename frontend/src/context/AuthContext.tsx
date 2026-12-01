@@ -1,6 +1,17 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserSession, UserRole } from '../types';
-import { authApi, setAuthToken } from '../services/api';
+import { authApi, setAuthToken, SESSION_EXPIRED_EVENT } from '../services/api';
+
+/** Thời điểm hết hạn (ms) đọc từ phần thân JWT; không đọc được thì null. Chỉ để báo sớm, máy chủ vẫn là nơi kiểm. */
+const tokenExpiry = (token: string): number | null => {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+};
+const EXPIRED_MESSAGE = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
 
 interface AuthContextType {
   user: UserSession | null;
@@ -11,6 +22,8 @@ interface AuthContextType {
   isSigningIn: boolean;
   login: (dept: string, username: string, password: string, isExecutive?: boolean) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
+  /** Lý do vừa bị đưa về trang đăng nhập (vd phiên hết hạn), để màn đăng nhập hiển thị */
+  sessionNotice: string | null;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -20,12 +33,14 @@ const AuthContext = createContext<AuthContextType>({
   isSigningIn: false,
   login: async () => ({ success: false }),
   logout: () => {},
+  sessionNotice: null,
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserSession | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
   // Khôi phục session từ localStorage khi reload trang
   useEffect(() => {
@@ -33,9 +48,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const savedToken = localStorage.getItem('dms_token');
       const savedSessionStr = localStorage.getItem('dms_session');
       if (savedToken && savedSessionStr) {
-        const savedSession = JSON.parse(savedSessionStr) as UserSession;
-        setAuthToken(savedToken);
-        setUser(savedSession);
+        const exp = tokenExpiry(savedToken);
+        if (exp !== null && exp <= Date.now()) {
+          // Phiên cũ đã hết hạn: không khôi phục (trước đây vẫn vào được giao diện nhưng mọi yêu cầu đều bị từ chối)
+          localStorage.removeItem('dms_token');
+          localStorage.removeItem('dms_session');
+          setSessionNotice(EXPIRED_MESSAGE);
+        } else {
+          const savedSession = JSON.parse(savedSessionStr) as UserSession;
+          setAuthToken(savedToken);
+          setUser(savedSession);
+        }
       }
     } catch (e) {
       console.warn('Không thể khôi phục phiên đăng nhập cũ:', e);
@@ -88,6 +111,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthToken(token);
       localStorage.setItem('dms_session', JSON.stringify(session));
       setUser(session);
+      setSessionNotice(null);
       return { success: true };
     } catch (err: any) {
       const errorMsg =
@@ -107,6 +131,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
   };
 
+  // Máy chủ trả 401 (phiên hết hạn hoặc bị thu hồi): về trang đăng nhập kèm lý do, không để giao diện trống hoặc báo lỗi khó hiểu
+  useEffect(() => {
+    const onExpired = () => {
+      setAuthToken(null);
+      localStorage.removeItem('dms_session');
+      setUser(null);
+      setSessionNotice(EXPIRED_MESSAGE);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
+
+  // Hết hạn trong lúc đang mở trang: tự đăng xuất đúng lúc hết hạn
+  useEffect(() => {
+    if (!user?.token) return;
+    const exp = tokenExpiry(user.token);
+    if (exp === null) return;
+    const t = setTimeout(() => window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)), Math.max(0, exp - Date.now()));
+    return () => clearTimeout(t);
+  }, [user?.token]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -116,6 +161,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isSigningIn,
         login,
         logout,
+        sessionNotice,
       }}
     >
       {children}

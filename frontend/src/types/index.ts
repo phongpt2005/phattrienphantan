@@ -284,6 +284,9 @@ export interface ClusterEvent {
 export interface ClusterMap {
   generatedAt: string;
   pollSeconds: number;
+  /** Tuổi ảnh chụp (giây) và cờ dữ liệu cũ: bản trả lời chưa đọc lại được trạng thái trong 3 chu kỳ */
+  ageSeconds?: number | null;
+  stale?: boolean;
   answeredBy: string | null;
   machines: ClusterMachine[];
   components: ClusterComponent[];

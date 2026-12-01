@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Bell, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { SESSION_EXPIRED_EVENT } from '../services/api';
 import { IconButton, Pill } from './ui';
 import type { Tone } from './ui';
 
@@ -59,6 +60,12 @@ export const NotificationBell: React.FC = () => {
             headers: { Authorization: `Bearer ${user.token}`, Accept: 'text/event-stream' },
             signal: ctrl.signal,
           });
+          if (res.status === 401) {
+            // Phiên hết hạn hoặc bị thu hồi: dừng hẳn (trước đây thử lại mãi, mỗi lần một lỗi 401) và về trang đăng nhập
+            stopped = true;
+            window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+            return;
+          }
           if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
           setLive(true);
           delay = 1000;

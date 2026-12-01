@@ -111,7 +111,9 @@ export class OutboxService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   async resyncAll(): Promise<number> {
     const docs = await this.prisma.document.findMany({ select: { docId: true }, orderBy: { docId: 'asc' } });
-    const chunk = 100;
+    // 10 tài liệu mỗi giao dịch: mỗi tài liệu vài lượt hỏi máy chính (có thể ở máy khác, sao chép đồng bộ qua mạng
+    // giữa các nhà). Gói 100 tài liệu thì giao dịch vượt hạn và bị hủy (gặp ngày 2026-12-01, resync HR trả 500).
+    const chunk = 10;
     for (let i = 0; i < docs.length; i += chunk) {
       const slice = docs.slice(i, i + chunk);
       await this.prisma.$transaction(async (tx) => {

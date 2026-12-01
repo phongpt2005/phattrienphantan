@@ -30,7 +30,7 @@ const QuickRow: React.FC<{ code: string; label: string; sub: string; disabled?: 
 
 /** Màn đăng nhập: cột trái giới thiệu và tình trạng các phòng ban; cột phải là form đăng nhập. */
 export const LoginScreen: React.FC = () => {
-  const { login, isSigningIn } = useAuth();
+  const { login, isSigningIn, sessionNotice } = useAuth();
   const { departments } = useDepartments();
   const showDemo = import.meta.env.VITE_DEMO_LOGIN === 'true';
 
@@ -172,6 +172,11 @@ export const LoginScreen: React.FC = () => {
           {errorMessage && (
             <div role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-data text-red-800">
               {errorMessage}
+            </div>
+          )}
+          {!errorMessage && sessionNotice && (
+            <div role="status" className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-data text-amber-800">
+              {sessionNotice}
             </div>
           )}
 

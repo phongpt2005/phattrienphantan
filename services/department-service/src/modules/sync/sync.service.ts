@@ -18,6 +18,12 @@ export interface SyncStatus {
     /** Dung lượng WAL chưa được Debezium đọc (chờ gửi lên trung tâm). Đo bằng replication slot. */
     backlogBytes: number | null;
     slotActive: boolean | null;
+    /**
+     * Slot hỏng: đoạn WAL mà slot cần (restart_lsn) không còn trên máy chính. Xảy ra khi bản chép slot trên bản sao đã cũ
+     * rồi bản sao đó lên làm chính (Debezium báo "requested WAL segment ... has already been removed" và kẹt mãi).
+     * Watchdog connector dùng cờ này để tự sửa (tạm dừng connector, bỏ slot cho Patroni tạo lại, phát lại tài liệu).
+     */
+    slotBroken: boolean | null;
   };
   checkedAt: string;
 }
@@ -54,15 +60,22 @@ export class SyncService {
         FROM outbox`);
     let backlogBytes: number | null = null;
     let slotActive: boolean | null = null;
+    let slotBroken: boolean | null = null;
     try {
-      const slot = await this.prisma.$queryRaw<Array<{ active: boolean; backlog: bigint }>>(Prisma.sql`
-        SELECT active, pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)::bigint AS backlog
-          FROM pg_replication_slots
-         WHERE slot_name LIKE 'dbz\_%\_outbox' ESCAPE '\'
+      const slot = await this.prisma.$queryRaw<Array<{ active: boolean; backlog: bigint; broken: boolean | null }>>(Prisma.sql`
+        SELECT s.active,
+               pg_wal_lsn_diff(pg_current_wal_lsn(), s.confirmed_flush_lsn)::bigint AS backlog,
+               -- So phần số đoạn (bỏ 8 ký tự timeline) của đoạn WAL slot cần với đoạn cũ nhất còn trong pg_wal
+               (s.wal_status = 'lost'
+                OR substr(pg_walfile_name(s.restart_lsn), 9) <
+                   (SELECT min(substr(w.name, 9)) FROM pg_ls_waldir() w WHERE w.name ~ '^[0-9A-F]{24}$')) AS broken
+          FROM pg_replication_slots s
+         WHERE s.slot_type = 'logical' AND s.slot_name LIKE 'dbz%outbox'
          LIMIT 1`);
       if (slot.length) {
         backlogBytes = Number(slot[0].backlog);
         slotActive = slot[0].active;
+        slotBroken = slot[0].broken;
       }
     } catch {
       /* không đọc được slot: để null, không đoán */
@@ -79,6 +92,7 @@ export class SyncService {
         rowsLast15m: Number(counts[0]?.recent ?? 0),
         backlogBytes,
         slotActive,
+        slotBroken,
       },
       checkedAt: new Date(now).toISOString(),
     };

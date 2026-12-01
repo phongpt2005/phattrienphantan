@@ -62,6 +62,8 @@ interface MachineDef {
 }
 
 const POLL_MS = Number(process.env.CLUSTER_POLL_MS || 3000);
+// Hạn cho một lượt đọc trạng thái (mỗi lời gọi bên trong đã có hạn 1,5-2 s, chạy song song)
+const TICK_TIMEOUT_MS = Number(process.env.CLUSTER_TICK_TIMEOUT_MS || 10000);
 const LOCK_KEY = 72_031_101; // khóa tư vấn: chỉ một bản search ghi diễn biến vào CSDL
 
 @Injectable()
@@ -87,6 +89,7 @@ export class ClusterService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private tableReady = false;
   private polling = false;
+  private tickSeq = 0;
 
   private last: { machines: Map<string, MemberStatus>; members: Map<string, MemberStatus>; leaders: Map<string, string | null> } | null = null;
   /** Lúc thành phần mất vai trò chính (để đo thời gian chuyển) */
@@ -264,7 +267,9 @@ export class ClusterService implements OnModuleInit, OnModuleDestroy {
         /* sentinel này không trả lời: thử cái khác */
       }
     }
-    const sentinelUp = this.sentinelClients.map((c) => c.status === 'ready');
+    // Hỏi thật từng Sentinel (PING, giới hạn commandTimeout). Không dựa vào c.status === 'ready': máy mất điện đột ngột
+    // thì kết nối TCP không được báo đóng, client vẫn "ready" và máy đã tắt bị báo là còn sống (gặp ngày 2026-12-01).
+    const sentinelUp = await Promise.all(this.sentinelClients.map((c) => c.ping().then(() => true, () => false)));
     const name = (ip: string) => this.redisNames.get(ip) ?? ip;
     const members: Member[] = [];
     if (master) {
@@ -419,19 +424,34 @@ export class ClusterService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ---------------------------------------------------------------- vòng theo dõi và diễn biến
+  /**
+   * Mỗi lượt đọc có hạn TICK_TIMEOUT_MS. Trước đây một lời gọi treo (vd ghi diễn biến vào CSDL trung tâm đúng lúc CSDL
+   * đổi máy chính) giữ cờ polling mãi, bản này trả ảnh chụp cũ hàng chục phút (gặp ngày 2026-12-01). Nay lượt quá hạn
+   * bị bỏ, lượt sau chạy bình thường; kết quả của lượt quá hạn (nếu về muộn) không ghi đè ảnh mới hơn.
+   */
   private async tick() {
     if (this.polling) return;
     this.polling = true;
+    const id = ++this.tickSeq;
+    const deadline = <T>(p: Promise<T>, ms: number, what: string) =>
+      Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`${what} quá ${ms} ms`)), ms).unref())]);
     try {
-      const parts = await Promise.all([this.patroni(), this.etcd(), this.kafka(), this.redis(), this.debezium(), this.vip(), this.http()]);
-      const components = parts.flat().filter((x): x is ComponentView => !!x);
-      const machines = await this.machineStatus(components);
+      const { machines, components } = await deadline(
+        (async () => {
+          const parts = await Promise.all([this.patroni(), this.etcd(), this.kafka(), this.redis(), this.debezium(), this.vip(), this.http()]);
+          const comps = parts.flat().filter((x): x is ComponentView => !!x);
+          return { components: comps, machines: await this.machineStatus(comps) };
+        })(),
+        TICK_TIMEOUT_MS,
+        'đọc trạng thái cụm',
+      );
+      if (id !== this.tickSeq) return;
       this.snapshot = { generatedAt: new Date().toISOString(), machines, components };
-      await this.diff(machines, components);
+      await deadline(this.diff(machines, components), 5000, 'ghi diễn biến').catch((e) => this.logger.warn(`Bản đồ cụm: ${e.message}`));
     } catch (err: any) {
       this.logger.warn(`Bản đồ cụm: lỗi khi đọc trạng thái: ${err?.message ?? err}`);
     } finally {
-      this.polling = false;
+      if (id === this.tickSeq) this.polling = false;
     }
   }
 
@@ -599,9 +619,16 @@ export class ClusterService implements OnModuleInit, OnModuleDestroy {
   async getClusterMap() {
     if (!this.snapshot) await this.tick();
     // Đọc được CSDL trung tâm thì dùng diễn biến đã ghi (một bản ghi duy nhất); không đọc được thì dùng bộ nhớ của bản này
-    const events = await this.history();
+    const events = await Promise.race([
+      this.history(),
+      new Promise<typeof this.memoryEvents>((r) => setTimeout(() => r(this.memoryEvents), 3000).unref()),
+    ]);
+    // Ảnh chụp cũ hơn 3 chu kỳ: báo cho giao diện (không để người xem tưởng đó là hiện trạng)
+    const ageSeconds = this.snapshot ? Math.round((Date.now() - Date.parse(this.snapshot.generatedAt)) / 1000) : null;
     return {
       ...(this.snapshot ?? { generatedAt: new Date().toISOString(), machines: [], components: [] }),
+      ageSeconds,
+      stale: ageSeconds !== null && ageSeconds > (3 * POLL_MS) / 1000,
       pollSeconds: POLL_MS / 1000,
       answeredBy: process.env.HOSTNAME ?? null,
       events,
